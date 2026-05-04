@@ -1,0 +1,1228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Canvas + Left Drawer</title>
+  <style>
+    :root {
+      --drawer-width: 280px;
+      --drawer-collapsed-width: 44px;
+      --drawer-bg: #1f2430;
+      --drawer-fg: #eef1f8;
+      --accent: #7aa2ff;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: Arial, sans-serif;
+      background: #10141c;
+      color: #eef1f8;
+    }
+
+    #app {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+
+    #mainCanvas {
+      position: absolute;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      z-index: 0;
+      cursor: grab;
+    }
+
+    #mainCanvas.dragging {
+      cursor: grabbing;
+    }
+
+    #drawer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      height: 100%;
+      width: var(--drawer-width);
+      background: var(--drawer-bg);
+      color: var(--drawer-fg);
+      border-right: 1px solid rgba(255, 255, 255, 0.1);
+      z-index: 1;
+      transition: width 220ms ease;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    #drawer.collapsed {
+      width: var(--drawer-collapsed-width);
+    }
+
+    #drawerToggle {
+      border: 0;
+      margin: 8px;
+      width: 28px;
+      height: 28px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.15);
+      color: var(--drawer-fg);
+      cursor: pointer;
+      font-size: 18px;
+      line-height: 1;
+    }
+
+    #drawerToggle:hover {
+      background: rgba(255, 255, 255, 0.25);
+    }
+
+    .drawer-content {
+      padding: 6px 12px 12px;
+      white-space: nowrap;
+      opacity: 1;
+      transition: opacity 140ms ease;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    #drawer.collapsed .drawer-content {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .drawer-title {
+      margin: 8px 0 12px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+
+    .drawer-text {
+      margin: 0;
+      line-height: 1.4;
+      color: #ced5e8;
+      font-size: 14px;
+    }
+
+    .control-group {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .control-label {
+      font-size: 12px;
+      color: #ced5e8;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .control-button,
+    .file-input {
+      width: 100%;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.1);
+      color: #eef1f8;
+      padding: 8px;
+      font-size: 13px;
+    }
+
+    .control-button {
+      cursor: pointer;
+      text-align: left;
+    }
+
+    .control-button:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .hint-text {
+      font-size: 12px;
+      color: #aeb8d3;
+      line-height: 1.35;
+      margin: 0;
+    }
+
+    .hidden-input {
+      display: none;
+    }
+
+    .text-input,
+    .number-input,
+    .select-input {
+      width: 100%;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(255, 255, 255, 0.1);
+      color: #eef1f8;
+      padding: 8px;
+      font-size: 13px;
+    }
+
+  </style>
+</head>
+<body>
+  <div id="app">
+    <canvas id="mainCanvas"></canvas>
+
+    <aside id="drawer" aria-label="Left drawer">
+      <button id="drawerToggle" aria-label="Collapse drawer" title="Toggle drawer">«</button>
+      <div class="drawer-content">
+        <h2 class="drawer-title">Room Editor</h2>
+
+        <div class="control-group">
+          <span class="control-label">Room</span>
+          <label class="control-label" for="bgImageInput">Background Image</label>
+          <input id="bgImageInput" class="file-input" type="file" accept="image/*">
+          <label class="control-label" for="pixelsPerFootInput">Pixels Per Foot</label>
+          <input id="pixelsPerFootInput" class="number-input" type="number" min="1" step="1" value="10">
+          <label class="control-label" for="blockerSelect">Sight Blockers</label>
+          <label class="control-label" for="showBlockersInput">Show Sight Blockers</label>
+          <input id="showBlockersInput" type="checkbox" checked>
+          <select id="blockerSelect" class="select-input" size="5"></select>
+          <button id="addBlockerBtn" class="control-button" type="button">Add Sight Blocker</button>
+          <button id="removeBlockerBtn" class="control-button" type="button">Remove Selected Blocker</button>
+          <button id="saveRoomBtn" class="control-button" type="button">Save Room to Disk</button>
+          <button id="loadRoomBtn" class="control-button" type="button">Load Room from Disk</button>
+          <input id="loadRoomInput" class="hidden-input" type="file" accept=".json,application/json">
+        </div>
+
+        <div class="control-group">
+          <span class="control-label">Heroes</span>
+          <select id="heroSelect" class="select-input" size="5"></select>
+          <input id="heroNameInput" class="text-input" type="text" placeholder="Hero name">
+          <input id="heroSightInput" class="number-input" type="number" min="0" placeholder="Sight range (ft)" value="60">
+          <label class="control-label" for="heroIconInput">Hero Icon</label>
+          <input id="heroIconInput" class="file-input" type="file" accept="image/*">
+          <button id="addHeroBtn" class="control-button" type="button">Add Hero</button>
+          <button id="removeHeroBtn" class="control-button" type="button">Remove Selected Hero</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("mainCanvas");
+    const ctx = canvas.getContext("2d");
+    const fogCanvas = document.createElement("canvas");
+    const fogCtx = fogCanvas.getContext("2d");
+    const drawer = document.getElementById("drawer");
+    const drawerToggle = document.getElementById("drawerToggle");
+    const bgImageInput = document.getElementById("bgImageInput");
+    const saveRoomBtn = document.getElementById("saveRoomBtn");
+    const loadRoomBtn = document.getElementById("loadRoomBtn");
+    const loadRoomInput = document.getElementById("loadRoomInput");
+    const pixelsPerFootInput = document.getElementById("pixelsPerFootInput");
+    const blockerSelect = document.getElementById("blockerSelect");
+    const addBlockerBtn = document.getElementById("addBlockerBtn");
+    const removeBlockerBtn = document.getElementById("removeBlockerBtn");
+    const showBlockersInput = document.getElementById("showBlockersInput");
+    const heroNameInput = document.getElementById("heroNameInput");
+    const heroSightInput = document.getElementById("heroSightInput");
+    const heroIconInput = document.getElementById("heroIconInput");
+    const addHeroBtn = document.getElementById("addHeroBtn");
+    const heroSelect = document.getElementById("heroSelect");
+    const removeHeroBtn = document.getElementById("removeHeroBtn");
+    const MIN_ZOOM = 0.35;
+    const MAX_ZOOM = 3.2;
+    const ZOOM_STEP = 1.12;
+    const ROOM_FILE_VERSION = 1;
+    const DEFAULT_HERO_ICON_SIZE = 44;
+    const FEET_PER_GRID_CELL = 5;
+    const DEFAULT_PIXELS_PER_FOOT = 10;
+
+    let zoom = 1;
+    let offsetX = 0;
+    let offsetY = 0;
+    let isDragging = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let dragOriginOffsetX = 0;
+    let dragOriginOffsetY = 0;
+    let roomBackgroundImage = null;
+    const room = {
+      x: 0,
+      y: 0,
+      backgroundImageDataUrl: null
+    };
+    let pendingHeroIconDataUrl = null;
+    let heroes = [];
+    let pixelsPerFoot = DEFAULT_PIXELS_PER_FOOT;
+    let sightBlockers = [];
+    let showSightBlockers = true;
+    const interactionState = {
+      mode: null,
+      blockerId: null,
+      heroId: null,
+      heroOffsetX: 0,
+      heroOffsetY: 0,
+      moveOffsetX: 0,
+      moveOffsetY: 0,
+      cornerSignX: 0,
+      cornerSignY: 0,
+      cornerOppositeWorldX: 0,
+      cornerOppositeWorldY: 0,
+      rotateStartAngleOffset: 0
+    };
+
+    function resizeCanvas() {
+      const scale = window.devicePixelRatio || 1;
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      canvas.width = Math.floor(width * scale);
+      canvas.height = Math.floor(height * scale);
+      canvas.style.width = width + "px";
+      canvas.style.height = height + "px";
+      fogCanvas.width = Math.floor(width * scale);
+      fogCanvas.height = Math.floor(height * scale);
+      drawBackground();
+    }
+
+    function drawRoom() {
+      if (roomBackgroundImage) {
+        ctx.drawImage(roomBackgroundImage, room.x, room.y);
+      }
+    }
+
+    function drawHeroes() {
+      for (const hero of heroes) {
+        if (hero.iconImage) {
+          const w = hero.iconImage.naturalWidth || DEFAULT_HERO_ICON_SIZE;
+          const h = hero.iconImage.naturalHeight || DEFAULT_HERO_ICON_SIZE;
+          ctx.drawImage(hero.iconImage, hero.x - w / 2, hero.y - h / 2);
+        } else {
+          ctx.beginPath();
+          ctx.arc(hero.x, hero.y, 14, 0, Math.PI * 2);
+          ctx.fillStyle = "#ffd166";
+          ctx.fill();
+          ctx.strokeStyle = "#2e1f00";
+          ctx.lineWidth = 2 / zoom;
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = `${Math.max(12 / zoom, 11)}px Arial`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.fillText(hero.name || "Hero", hero.x, hero.y - 10);
+      }
+    }
+
+    function clientToWorld(clientX, clientY) {
+      return {
+        x: (clientX - offsetX) / zoom,
+        y: (clientY - offsetY) / zoom
+      };
+    }
+
+    function getHeroHitRadius(hero) {
+      if (hero.iconImage) {
+        const w = hero.iconImage.naturalWidth || DEFAULT_HERO_ICON_SIZE;
+        const h = hero.iconImage.naturalHeight || DEFAULT_HERO_ICON_SIZE;
+        return Math.max(w, h) / 2;
+      }
+      return 16;
+    }
+
+    function hitTestHero(worldX, worldY) {
+      for (let index = heroes.length - 1; index >= 0; index -= 1) {
+        const hero = heroes[index];
+        const dx = worldX - hero.x;
+        const dy = worldY - hero.y;
+        const distanceSquared = dx * dx + dy * dy;
+        const radius = getHeroHitRadius(hero);
+        if (distanceSquared <= radius * radius) {
+          return hero;
+        }
+      }
+      return null;
+    }
+
+    function selectedBlockerId() {
+      return blockerSelect.value;
+    }
+
+    function getSelectedBlocker() {
+      const id = selectedBlockerId();
+      return sightBlockers.find((blocker) => blocker.id === id) || null;
+    }
+
+    function worldToBlockerLocal(blocker, worldX, worldY) {
+      const dx = worldX - blocker.cx;
+      const dy = worldY - blocker.cy;
+      const cos = Math.cos(-blocker.rotation);
+      const sin = Math.sin(-blocker.rotation);
+      return {
+        x: dx * cos - dy * sin,
+        y: dx * sin + dy * cos
+      };
+    }
+
+    function blockerLocalToWorld(blocker, localX, localY) {
+      const cos = Math.cos(blocker.rotation);
+      const sin = Math.sin(blocker.rotation);
+      return {
+        x: blocker.cx + localX * cos - localY * sin,
+        y: blocker.cy + localX * sin + localY * cos
+      };
+    }
+
+    function drawSightBlockers() {
+      if (!showSightBlockers) return;
+      for (const blocker of sightBlockers) {
+        ctx.save();
+        ctx.translate(blocker.cx, blocker.cy);
+        ctx.rotate(blocker.rotation);
+        ctx.fillStyle = "rgba(255, 80, 80, 0.16)";
+        ctx.strokeStyle = "rgba(255, 105, 105, 0.95)";
+        ctx.lineWidth = 2 / zoom;
+        ctx.fillRect(-blocker.width / 2, -blocker.height / 2, blocker.width, blocker.height);
+        ctx.strokeRect(-blocker.width / 2, -blocker.height / 2, blocker.width, blocker.height);
+        ctx.restore();
+      }
+    }
+
+    function drawSelectedBlockerControls() {
+      if (!showSightBlockers) return;
+      const selected = getSelectedBlocker();
+      if (!selected) return;
+
+      const halfW = selected.width / 2;
+      const halfH = selected.height / 2;
+      const corners = [
+        { x: -halfW, y: -halfH },
+        { x: halfW, y: -halfH },
+        { x: halfW, y: halfH },
+        { x: -halfW, y: halfH }
+      ];
+      const moveHandle = { x: 0, y: 0 };
+      const rotateHandle = { x: 0, y: -halfH - 34 / zoom };
+
+      const drawHandle = (local, fill) => {
+        const world = blockerLocalToWorld(selected, local.x, local.y);
+        ctx.beginPath();
+        ctx.arc(world.x, world.y, 7 / zoom, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.5 / zoom;
+        ctx.stroke();
+      };
+
+      const topCenter = blockerLocalToWorld(selected, 0, -halfH);
+      const rotatePoint = blockerLocalToWorld(selected, rotateHandle.x, rotateHandle.y);
+      ctx.beginPath();
+      ctx.moveTo(topCenter.x, topCenter.y);
+      ctx.lineTo(rotatePoint.x, rotatePoint.y);
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.lineWidth = 1.5 / zoom;
+      ctx.stroke();
+
+      for (const corner of corners) drawHandle(corner, "#ffc857");
+      drawHandle(moveHandle, "#6fffe9");
+      drawHandle(rotateHandle, "#8c9eff");
+    }
+
+    function getBlockerCorners(blocker) {
+      const halfW = blocker.width / 2;
+      const halfH = blocker.height / 2;
+      return [
+        blockerLocalToWorld(blocker, -halfW, -halfH),
+        blockerLocalToWorld(blocker, halfW, -halfH),
+        blockerLocalToWorld(blocker, halfW, halfH),
+        blockerLocalToWorld(blocker, -halfW, halfH)
+      ];
+    }
+
+    function getSightBlockerSegments() {
+      const segments = [];
+      for (const blocker of sightBlockers) {
+        const corners = getBlockerCorners(blocker);
+        for (let i = 0; i < corners.length; i += 1) {
+          const a = corners[i];
+          const b = corners[(i + 1) % corners.length];
+          segments.push({ a, b });
+        }
+      }
+      return segments;
+    }
+
+    function raySegmentIntersection(originX, originY, dirX, dirY, segment) {
+      const v1x = originX - segment.a.x;
+      const v1y = originY - segment.a.y;
+      const v2x = segment.b.x - segment.a.x;
+      const v2y = segment.b.y - segment.a.y;
+      const cross = dirX * v2y - dirY * v2x;
+      if (Math.abs(cross) < 1e-9) return null;
+      const t = (v2x * v1y - v2y * v1x) / cross;
+      const u = (dirX * v1y - dirY * v1x) / cross;
+      if (t >= 0 && u >= 0 && u <= 1) {
+        return {
+          t,
+          x: originX + dirX * t,
+          y: originY + dirY * t
+        };
+      }
+      return null;
+    }
+
+    function castVisibilityRay(originX, originY, angle, maxDistance, segments) {
+      const dirX = Math.cos(angle);
+      const dirY = Math.sin(angle);
+      let nearestDistance = maxDistance;
+      let hitX = originX + dirX * maxDistance;
+      let hitY = originY + dirY * maxDistance;
+
+      for (const segment of segments) {
+        const hit = raySegmentIntersection(originX, originY, dirX, dirY, segment);
+        if (!hit) continue;
+        if (hit.t < nearestDistance) {
+          nearestDistance = hit.t;
+          hitX = hit.x;
+          hitY = hit.y;
+        }
+      }
+
+      return { angle, x: hitX, y: hitY };
+    }
+
+    function buildVisibilityPolygon(hero, rangePixels, segments) {
+      const rayAngles = [];
+      const epsilon = 0.00015;
+      const step = Math.PI / 90;
+      for (let angle = 0; angle < Math.PI * 2; angle += step) {
+        rayAngles.push(angle);
+      }
+
+      for (const blocker of sightBlockers) {
+        const corners = getBlockerCorners(blocker);
+        for (const corner of corners) {
+          const angle = Math.atan2(corner.y - hero.y, corner.x - hero.x);
+          rayAngles.push(angle - epsilon, angle, angle + epsilon);
+        }
+      }
+
+      const points = rayAngles.map((angle) => castVisibilityRay(hero.x, hero.y, angle, rangePixels, segments));
+      points.sort((a, b) => a.angle - b.angle);
+      return points;
+    }
+
+    function worldToScreen(worldX, worldY) {
+      return {
+        x: worldX * zoom + offsetX,
+        y: worldY * zoom + offsetY
+      };
+    }
+
+    function drawFogOfWar(viewWidth, viewHeight, scale) {
+      fogCtx.setTransform(1, 0, 0, 1, 0, 0);
+      fogCtx.clearRect(0, 0, fogCanvas.width, fogCanvas.height);
+      fogCtx.setTransform(scale, 0, 0, scale, 0, 0);
+      fogCtx.fillStyle = "#000000";
+      fogCtx.fillRect(0, 0, viewWidth, viewHeight);
+
+      if (heroes.length === 0) {
+        ctx.drawImage(fogCanvas, 0, 0, viewWidth, viewHeight);
+        return;
+      }
+
+      const segments = getSightBlockerSegments();
+      fogCtx.globalCompositeOperation = "destination-out";
+      for (const hero of heroes) {
+        const rangePixels = hero.sightRangeFeet * pixelsPerFoot;
+        if (rangePixels <= 0) continue;
+        const polygon = buildVisibilityPolygon(hero, rangePixels, segments);
+        if (polygon.length === 0) continue;
+        fogCtx.beginPath();
+        const heroScreen = worldToScreen(hero.x, hero.y);
+        fogCtx.moveTo(heroScreen.x, heroScreen.y);
+        for (const point of polygon) {
+          const pointScreen = worldToScreen(point.x, point.y);
+          fogCtx.lineTo(pointScreen.x, pointScreen.y);
+        }
+        fogCtx.closePath();
+        fogCtx.fill();
+      }
+      fogCtx.globalCompositeOperation = "source-over";
+      ctx.drawImage(fogCanvas, 0, 0, viewWidth, viewHeight);
+    }
+
+    function hitTestBlockerControls(worldX, worldY) {
+      if (!showSightBlockers) return null;
+      const selected = getSelectedBlocker();
+      if (!selected) return null;
+      const handleRadius = 10 / zoom;
+      const halfW = selected.width / 2;
+      const halfH = selected.height / 2;
+      const controls = [
+        { type: "corner", sx: -1, sy: -1, localX: -halfW, localY: -halfH },
+        { type: "corner", sx: 1, sy: -1, localX: halfW, localY: -halfH },
+        { type: "corner", sx: 1, sy: 1, localX: halfW, localY: halfH },
+        { type: "corner", sx: -1, sy: 1, localX: -halfW, localY: halfH },
+        { type: "move", localX: 0, localY: 0 },
+        { type: "rotate", localX: 0, localY: -halfH - 34 / zoom }
+      ];
+
+      for (const control of controls) {
+        const world = blockerLocalToWorld(selected, control.localX, control.localY);
+        const dx = worldX - world.x;
+        const dy = worldY - world.y;
+        if (dx * dx + dy * dy <= handleRadius * handleRadius) {
+          return { blocker: selected, control };
+        }
+      }
+      return null;
+    }
+
+    function hitTestBlockerBody(worldX, worldY) {
+      if (!showSightBlockers) return null;
+      for (let index = sightBlockers.length - 1; index >= 0; index -= 1) {
+        const blocker = sightBlockers[index];
+        const local = worldToBlockerLocal(blocker, worldX, worldY);
+        if (Math.abs(local.x) <= blocker.width / 2 && Math.abs(local.y) <= blocker.height / 2) {
+          return blocker;
+        }
+      }
+      return null;
+    }
+
+    function drawBackground() {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const scale = window.devicePixelRatio || 1;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+
+      const gradient = ctx.createLinearGradient(0, 0, w, h);
+      gradient.addColorStop(0, "#182032");
+      gradient.addColorStop(1, "#0d121c");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(zoom, zoom);
+
+      ctx.strokeStyle = "rgba(122, 162, 255, 0.18)";
+      ctx.lineWidth = 1 / zoom;
+      const spacing = pixelsPerFoot * FEET_PER_GRID_CELL;
+      const worldStartX = (-offsetX) / zoom;
+      const worldStartY = (-offsetY) / zoom;
+      const worldEndX = (w - offsetX) / zoom;
+      const worldEndY = (h - offsetY) / zoom;
+      const startX = Math.floor(worldStartX / spacing) * spacing;
+      const startY = Math.floor(worldStartY / spacing) * spacing;
+
+      for (let x = startX; x <= worldEndX + spacing; x += spacing) {
+        ctx.beginPath();
+        ctx.moveTo(x, worldStartY - spacing);
+        ctx.lineTo(x, worldEndY + spacing);
+        ctx.stroke();
+      }
+      for (let y = startY; y <= worldEndY + spacing; y += spacing) {
+        ctx.beginPath();
+        ctx.moveTo(worldStartX - spacing, y);
+        ctx.lineTo(worldEndX + spacing, y);
+        ctx.stroke();
+      }
+
+      drawRoom();
+      ctx.restore();
+
+      drawFogOfWar(w, h, scale);
+
+      ctx.save();
+      ctx.translate(offsetX, offsetY);
+      ctx.scale(zoom, zoom);
+      drawSightBlockers();
+      drawHeroes();
+      drawSelectedBlockerControls();
+      ctx.restore();
+    }
+
+    function zoomAtPoint(clientX, clientY, zoomMultiplier) {
+      const previousZoom = zoom;
+      const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, previousZoom * zoomMultiplier));
+      if (nextZoom === previousZoom) return;
+
+      const worldX = (clientX - offsetX) / previousZoom;
+      const worldY = (clientY - offsetY) / previousZoom;
+
+      zoom = nextZoom;
+      offsetX = clientX - worldX * zoom;
+      offsetY = clientY - worldY * zoom;
+      drawBackground();
+    }
+
+    function beginDrag(clientX, clientY) {
+      isDragging = true;
+      dragStartX = clientX;
+      dragStartY = clientY;
+      dragOriginOffsetX = offsetX;
+      dragOriginOffsetY = offsetY;
+      canvas.classList.add("dragging");
+    }
+
+    function dragTo(clientX, clientY) {
+      if (!isDragging) return;
+      offsetX = dragOriginOffsetX + (clientX - dragStartX);
+      offsetY = dragOriginOffsetY + (clientY - dragStartY);
+      drawBackground();
+    }
+
+    function endDrag() {
+      isDragging = false;
+      canvas.classList.remove("dragging");
+    }
+
+    function centerRoomInView() {
+      const viewportW = window.innerWidth;
+      const viewportH = window.innerHeight;
+      if (roomBackgroundImage) {
+        const roomCenterX = room.x + roomBackgroundImage.naturalWidth / 2;
+        const roomCenterY = room.y + roomBackgroundImage.naturalHeight / 2;
+        offsetX = viewportW / 2 - roomCenterX * zoom;
+        offsetY = viewportH / 2 - roomCenterY * zoom;
+        return;
+      }
+      offsetX = viewportW / 2;
+      offsetY = viewportH / 2;
+    }
+
+    function imageFromDataUrl(dataUrl) {
+      return new Promise((resolve, reject) => {
+        if (!dataUrl) {
+          resolve(null);
+          return;
+        }
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error("Failed to load image data."));
+        image.src = dataUrl;
+      });
+    }
+
+    async function setRoomBackgroundFromDataUrl(dataUrl, centerView = true) {
+      room.backgroundImageDataUrl = dataUrl || null;
+      roomBackgroundImage = await imageFromDataUrl(room.backgroundImageDataUrl);
+      if (centerView) {
+        centerRoomInView();
+      }
+      drawBackground();
+    }
+
+    async function setRoomBackgroundFromFile(file) {
+      if (!file) return;
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Failed to read image file."));
+        reader.readAsDataURL(file);
+      });
+      await setRoomBackgroundFromDataUrl(typeof dataUrl === "string" ? dataUrl : null);
+    }
+
+    function createHeroId() {
+      return `hero-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    }
+
+    function createBlockerId() {
+      return `blocker-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    }
+
+    function refreshHeroSelect() {
+      const previousValue = heroSelect.value;
+      heroSelect.innerHTML = "";
+      if (heroes.length === 0) {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "No heroes";
+        heroSelect.appendChild(option);
+        heroNameInput.value = "";
+        heroSightInput.value = "60";
+        return;
+      }
+      for (const hero of heroes) {
+        const option = document.createElement("option");
+        option.value = hero.id;
+        option.textContent = hero.name;
+        heroSelect.appendChild(option);
+      }
+      const selectedHeroExists = heroes.some((hero) => hero.id === previousValue);
+      heroSelect.value = selectedHeroExists ? previousValue : heroes[0].id;
+      syncHeroInputsFromSelection();
+    }
+
+    function refreshBlockerSelect() {
+      const previousValue = blockerSelect.value;
+      blockerSelect.innerHTML = "";
+      if (sightBlockers.length === 0) {
+        const option = document.createElement("option");
+        option.value = "";
+        option.textContent = "No blockers";
+        blockerSelect.appendChild(option);
+        return;
+      }
+      for (let index = 0; index < sightBlockers.length; index += 1) {
+        const blocker = sightBlockers[index];
+        const option = document.createElement("option");
+        option.value = blocker.id;
+        option.textContent = blocker.name || `Blocker ${index + 1}`;
+        blockerSelect.appendChild(option);
+      }
+      const exists = sightBlockers.some((blocker) => blocker.id === previousValue);
+      blockerSelect.value = exists ? previousValue : sightBlockers[0].id;
+    }
+
+    function syncHeroInputsFromSelection() {
+      const selectedHeroId = heroSelect.value;
+      const selectedHero = heroes.find((hero) => hero.id === selectedHeroId);
+      if (!selectedHero) return;
+      heroNameInput.value = selectedHero.name;
+      heroSightInput.value = String(selectedHero.sightRangeFeet);
+    }
+
+    function updateSelectedHeroFromInputs() {
+      const selectedHeroId = heroSelect.value;
+      const selectedHero = heroes.find((hero) => hero.id === selectedHeroId);
+      if (!selectedHero) return;
+      selectedHero.name = heroNameInput.value.trim() || selectedHero.name || "Hero";
+      selectedHero.sightRangeFeet = Math.max(0, Number(heroSightInput.value) || 0);
+      refreshHeroSelect();
+      heroSelect.value = selectedHero.id;
+      drawBackground();
+    }
+
+    async function addHero() {
+      const name = heroNameInput.value.trim() || `Hero ${heroes.length + 1}`;
+      const centerWorld = clientToWorld(window.innerWidth / 2, window.innerHeight / 2);
+      const x = centerWorld.x;
+      const y = centerWorld.y;
+      const sightRangeFeet = Math.max(0, Number(heroSightInput.value) || 0);
+      const iconDataUrl = pendingHeroIconDataUrl;
+      const iconImage = await imageFromDataUrl(iconDataUrl);
+
+      const hero = {
+        id: createHeroId(),
+        name,
+        x,
+        y,
+        sightRangeFeet,
+        iconDataUrl: iconDataUrl || null,
+        iconImage
+      };
+      heroes.push(hero);
+      refreshHeroSelect();
+      heroSelect.value = hero.id;
+      pendingHeroIconDataUrl = null;
+      heroIconInput.value = "";
+      heroNameInput.value = "";
+      drawBackground();
+    }
+
+    function removeSelectedHero() {
+      const selectedId = heroSelect.value;
+      if (!selectedId) return;
+      heroes = heroes.filter((hero) => hero.id !== selectedId);
+      if (interactionState.heroId === selectedId) {
+        interactionState.heroId = null;
+        interactionState.mode = null;
+      }
+      refreshHeroSelect();
+      drawBackground();
+    }
+
+    function addSightBlocker() {
+      const centerWorld = clientToWorld(window.innerWidth / 2, window.innerHeight / 2);
+      const blocker = {
+        id: createBlockerId(),
+        name: `Blocker ${sightBlockers.length + 1}`,
+        cx: centerWorld.x,
+        cy: centerWorld.y,
+        width: 12 * pixelsPerFoot,
+        height: 8 * pixelsPerFoot,
+        rotation: 0
+      };
+      sightBlockers.push(blocker);
+      refreshBlockerSelect();
+      blockerSelect.value = blocker.id;
+      drawBackground();
+    }
+
+    function removeSelectedBlocker() {
+      const selectedId = blockerSelect.value;
+      if (!selectedId) return;
+      sightBlockers = sightBlockers.filter((blocker) => blocker.id !== selectedId);
+      if (interactionState.blockerId === selectedId) {
+        interactionState.mode = null;
+        interactionState.blockerId = null;
+      }
+      refreshBlockerSelect();
+      drawBackground();
+    }
+
+    async function readImageFileAsDataUrl(file) {
+      if (!file) return null;
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Failed to read image file."));
+        reader.readAsDataURL(file);
+      });
+      return typeof dataUrl === "string" ? dataUrl : null;
+    }
+
+    function saveRoomToDisk() {
+      const roomPayload = {
+        version: ROOM_FILE_VERSION,
+        room: {
+          x: room.x,
+          y: room.y,
+          backgroundImageDataUrl: room.backgroundImageDataUrl,
+          pixelsPerFoot,
+          showSightBlockers
+        },
+        heroes: heroes.map((hero) => ({
+          id: hero.id,
+          name: hero.name,
+          x: hero.x,
+          y: hero.y,
+          sightRangeFeet: hero.sightRangeFeet,
+          iconDataUrl: hero.iconDataUrl
+        })),
+        sightBlockers: sightBlockers.map((blocker) => ({
+          id: blocker.id,
+          name: blocker.name,
+          cx: blocker.cx,
+          cy: blocker.cy,
+          width: blocker.width,
+          height: blocker.height,
+          rotation: blocker.rotation
+        })),
+        camera: {
+          zoom,
+          offsetX,
+          offsetY
+        }
+      };
+
+      const serialized = JSON.stringify(roomPayload, null, 2);
+      const blob = new Blob([serialized], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const download = document.createElement("a");
+      download.href = url;
+      download.download = "room.json";
+      download.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function loadRoomFromFile(file) {
+      if (!file) return;
+
+      const jsonText = await file.text();
+      const parsed = JSON.parse(jsonText);
+      if (!parsed || typeof parsed !== "object" || !parsed.room) {
+        throw new Error("Invalid room file.");
+      }
+
+      room.x = Number(parsed.room.x) || 0;
+      room.y = Number(parsed.room.y) || 0;
+      pixelsPerFoot = Math.max(1, Number(parsed.room.pixelsPerFoot) || DEFAULT_PIXELS_PER_FOOT);
+      pixelsPerFootInput.value = String(pixelsPerFoot);
+      showSightBlockers = parsed.room.showSightBlockers !== false;
+      showBlockersInput.checked = showSightBlockers;
+      zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(parsed.camera?.zoom) || 1));
+      offsetX = Number(parsed.camera?.offsetX) || 0;
+      offsetY = Number(parsed.camera?.offsetY) || 0;
+      const loadedHeroes = Array.isArray(parsed.heroes) ? parsed.heroes : [];
+      const loadedBlockers = Array.isArray(parsed.sightBlockers) ? parsed.sightBlockers : [];
+      const hydratedHeroes = [];
+      for (const hero of loadedHeroes) {
+        const iconDataUrl = typeof hero.iconDataUrl === "string" ? hero.iconDataUrl : null;
+        hydratedHeroes.push({
+          id: typeof hero.id === "string" ? hero.id : createHeroId(),
+          name: typeof hero.name === "string" && hero.name.trim() ? hero.name : "Hero",
+          x: Number(hero.x) || 0,
+          y: Number(hero.y) || 0,
+          sightRangeFeet: Math.max(0, Number(hero.sightRangeFeet ?? hero.sightRange) || 0),
+          iconDataUrl,
+          iconImage: await imageFromDataUrl(iconDataUrl)
+        });
+      }
+      heroes = hydratedHeroes;
+      refreshHeroSelect();
+      sightBlockers = loadedBlockers.map((blocker, index) => ({
+        id: typeof blocker.id === "string" ? blocker.id : createBlockerId(),
+        name: typeof blocker.name === "string" ? blocker.name : `Blocker ${index + 1}`,
+        cx: Number(blocker.cx) || 0,
+        cy: Number(blocker.cy) || 0,
+        width: Math.max(5, Number(blocker.width) || 120),
+        height: Math.max(5, Number(blocker.height) || 80),
+        rotation: Number(blocker.rotation) || 0
+      }));
+      refreshBlockerSelect();
+
+      await setRoomBackgroundFromDataUrl(parsed.room.backgroundImageDataUrl || null, false);
+      drawBackground();
+    }
+
+    function updateDrawerUi() {
+      const isCollapsed = drawer.classList.contains("collapsed");
+      drawerToggle.textContent = isCollapsed ? "»" : "«";
+      drawerToggle.setAttribute("aria-label", isCollapsed ? "Expand drawer" : "Collapse drawer");
+      drawerToggle.title = isCollapsed ? "Expand drawer" : "Collapse drawer";
+    }
+
+    drawerToggle.addEventListener("click", () => {
+      drawer.classList.toggle("collapsed");
+      updateDrawerUi();
+    });
+
+    bgImageInput.addEventListener("change", async (event) => {
+      try {
+        const [file] = event.target.files || [];
+        await setRoomBackgroundFromFile(file);
+      } catch (error) {
+        alert(error.message || "Unable to load background image.");
+      } finally {
+        bgImageInput.value = "";
+      }
+    });
+
+    heroIconInput.addEventListener("change", async (event) => {
+      try {
+        const [file] = event.target.files || [];
+        const iconDataUrl = await readImageFileAsDataUrl(file);
+        const selectedHeroId = heroSelect.value;
+        const selectedHero = heroes.find((hero) => hero.id === selectedHeroId);
+        if (selectedHero) {
+          selectedHero.iconDataUrl = iconDataUrl;
+          selectedHero.iconImage = await imageFromDataUrl(iconDataUrl);
+          drawBackground();
+        } else {
+          pendingHeroIconDataUrl = iconDataUrl;
+        }
+      } catch (error) {
+        pendingHeroIconDataUrl = null;
+        alert(error.message || "Unable to load hero icon.");
+      } finally {
+        heroIconInput.value = "";
+      }
+    });
+
+    addHeroBtn.addEventListener("click", async () => {
+      try {
+        await addHero();
+      } catch (error) {
+        alert(error.message || "Unable to add hero.");
+      }
+    });
+
+    removeHeroBtn.addEventListener("click", () => {
+      removeSelectedHero();
+    });
+
+    addBlockerBtn.addEventListener("click", () => {
+      addSightBlocker();
+    });
+
+    removeBlockerBtn.addEventListener("click", () => {
+      removeSelectedBlocker();
+    });
+
+    blockerSelect.addEventListener("change", () => {
+      drawBackground();
+    });
+
+    showBlockersInput.addEventListener("change", () => {
+      showSightBlockers = showBlockersInput.checked;
+      if (!showSightBlockers) {
+        interactionState.mode = null;
+        interactionState.blockerId = null;
+      }
+      drawBackground();
+    });
+
+    heroSelect.addEventListener("change", () => {
+      syncHeroInputsFromSelection();
+    });
+
+    heroNameInput.addEventListener("input", () => {
+      updateSelectedHeroFromInputs();
+    });
+
+    heroSightInput.addEventListener("input", () => {
+      updateSelectedHeroFromInputs();
+    });
+
+    pixelsPerFootInput.addEventListener("input", () => {
+      pixelsPerFoot = Math.max(1, Number(pixelsPerFootInput.value) || DEFAULT_PIXELS_PER_FOOT);
+      pixelsPerFootInput.value = String(pixelsPerFoot);
+      drawBackground();
+    });
+
+    saveRoomBtn.addEventListener("click", () => {
+      saveRoomToDisk();
+    });
+
+    loadRoomBtn.addEventListener("click", () => {
+      loadRoomInput.click();
+    });
+
+    loadRoomInput.addEventListener("change", async (event) => {
+      try {
+        const [file] = event.target.files || [];
+        await loadRoomFromFile(file);
+      } catch (error) {
+        alert(error.message || "Unable to load room file.");
+      } finally {
+        loadRoomInput.value = "";
+      }
+    });
+
+    canvas.addEventListener("mousedown", (event) => {
+      if (event.button !== 0) return;
+      const worldPoint = clientToWorld(event.clientX, event.clientY);
+      if (showSightBlockers) {
+        const blockerControlHit = hitTestBlockerControls(worldPoint.x, worldPoint.y);
+        if (blockerControlHit) {
+          const { blocker, control } = blockerControlHit;
+          blockerSelect.value = blocker.id;
+          interactionState.blockerId = blocker.id;
+          if (control.type === "move") {
+            interactionState.mode = "blocker-move";
+            interactionState.moveOffsetX = worldPoint.x - blocker.cx;
+            interactionState.moveOffsetY = worldPoint.y - blocker.cy;
+          } else if (control.type === "rotate") {
+            interactionState.mode = "blocker-rotate";
+            const angle = Math.atan2(worldPoint.y - blocker.cy, worldPoint.x - blocker.cx);
+            interactionState.rotateStartAngleOffset = angle - blocker.rotation;
+          } else if (control.type === "corner") {
+            interactionState.mode = "blocker-corner";
+            interactionState.cornerSignX = control.sx;
+            interactionState.cornerSignY = control.sy;
+            const oppositeLocalX = -control.sx * (blocker.width / 2);
+            const oppositeLocalY = -control.sy * (blocker.height / 2);
+            const oppositeWorld = blockerLocalToWorld(blocker, oppositeLocalX, oppositeLocalY);
+            interactionState.cornerOppositeWorldX = oppositeWorld.x;
+            interactionState.cornerOppositeWorldY = oppositeWorld.y;
+          }
+          drawBackground();
+          return;
+        }
+
+        const blockerBodyHit = hitTestBlockerBody(worldPoint.x, worldPoint.y);
+        if (blockerBodyHit) {
+          blockerSelect.value = blockerBodyHit.id;
+          drawBackground();
+          return;
+        }
+      }
+
+      const hitHero = hitTestHero(worldPoint.x, worldPoint.y);
+      if (hitHero) {
+        interactionState.mode = "hero-drag";
+        interactionState.heroId = hitHero.id;
+        interactionState.heroOffsetX = worldPoint.x - hitHero.x;
+        interactionState.heroOffsetY = worldPoint.y - hitHero.y;
+        heroSelect.value = hitHero.id;
+        drawBackground();
+        return;
+      }
+      interactionState.mode = "pan";
+      beginDrag(event.clientX, event.clientY);
+    });
+
+    window.addEventListener("mousemove", (event) => {
+      const worldPoint = clientToWorld(event.clientX, event.clientY);
+      if (interactionState.mode === "hero-drag") {
+        const hero = heroes.find((entry) => entry.id === interactionState.heroId);
+        if (!hero) return;
+        hero.x = worldPoint.x - interactionState.heroOffsetX;
+        hero.y = worldPoint.y - interactionState.heroOffsetY;
+        refreshHeroSelect();
+        heroSelect.value = hero.id;
+        drawBackground();
+        return;
+      }
+      if (interactionState.mode === "blocker-move") {
+        const blocker = sightBlockers.find((entry) => entry.id === interactionState.blockerId);
+        if (!blocker) return;
+        blocker.cx = worldPoint.x - interactionState.moveOffsetX;
+        blocker.cy = worldPoint.y - interactionState.moveOffsetY;
+        drawBackground();
+        return;
+      }
+      if (interactionState.mode === "blocker-rotate") {
+        const blocker = sightBlockers.find((entry) => entry.id === interactionState.blockerId);
+        if (!blocker) return;
+        const angle = Math.atan2(worldPoint.y - blocker.cy, worldPoint.x - blocker.cx);
+        blocker.rotation = angle - interactionState.rotateStartAngleOffset;
+        drawBackground();
+        return;
+      }
+      if (interactionState.mode === "blocker-corner") {
+        const blocker = sightBlockers.find((entry) => entry.id === interactionState.blockerId);
+        if (!blocker) return;
+        const newCenterX = (worldPoint.x + interactionState.cornerOppositeWorldX) / 2;
+        const newCenterY = (worldPoint.y + interactionState.cornerOppositeWorldY) / 2;
+        blocker.cx = newCenterX;
+        blocker.cy = newCenterY;
+        const draggedLocal = worldToBlockerLocal(blocker, worldPoint.x, worldPoint.y);
+        blocker.width = Math.max(5, Math.abs(draggedLocal.x * 2));
+        blocker.height = Math.max(5, Math.abs(draggedLocal.y * 2));
+        if (blocker.width < 5) blocker.width = 5;
+        if (blocker.height < 5) blocker.height = 5;
+        if (!Number.isFinite(blocker.width) || !Number.isFinite(blocker.height)) {
+          return;
+        }
+        drawBackground();
+        return;
+      }
+      if (interactionState.mode === "pan") {
+        dragTo(event.clientX, event.clientY);
+      }
+    });
+
+    window.addEventListener("mouseup", () => {
+      interactionState.mode = null;
+      interactionState.heroId = null;
+      interactionState.blockerId = null;
+      endDrag();
+    });
+
+    canvas.addEventListener("mouseleave", () => {
+      interactionState.mode = null;
+      interactionState.heroId = null;
+      interactionState.blockerId = null;
+      endDrag();
+    });
+
+    canvas.addEventListener("wheel", (event) => {
+      event.preventDefault();
+      const zoomMultiplier = event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
+      zoomAtPoint(event.clientX, event.clientY, zoomMultiplier);
+    }, { passive: false });
+
+    window.addEventListener("resize", resizeCanvas);
+    centerRoomInView();
+    refreshHeroSelect();
+    refreshBlockerSelect();
+    resizeCanvas();
+    updateDrawerUi();
+  </script>
+</body>
+</html>
