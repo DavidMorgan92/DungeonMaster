@@ -344,7 +344,11 @@
             <label class="control-label" for="bgImageInput">Background image</label>
             <input id="bgImageInput" class="file-input" type="file" accept="image/*">
             <label class="control-label" for="pixelsPerFootInput">Pixels per foot</label>
-            <input id="pixelsPerFootInput" class="number-input" type="number" min="1" step="1" value="10">
+            <input id="pixelsPerFootInput" class="number-input" type="number" min="1" step="0.1" value="10.0">
+            <label class="control-label" for="roomOffsetXInput">Background offset X (px)</label>
+            <input id="roomOffsetXInput" class="number-input" type="number" step="1" value="0">
+            <label class="control-label" for="roomOffsetYInput">Background offset Y (px)</label>
+            <input id="roomOffsetYInput" class="number-input" type="number" step="1" value="0">
             <div class="drawer-row--checkbox">
               <input id="sightLimitedFogInput" type="checkbox">
               <label for="sightLimitedFogInput">Fog of war (hero sight)</label>
@@ -421,6 +425,8 @@
     const loadRoomBtn = document.getElementById("loadRoomBtn");
     const loadRoomInput = document.getElementById("loadRoomInput");
     const pixelsPerFootInput = document.getElementById("pixelsPerFootInput");
+    const roomOffsetXInput = document.getElementById("roomOffsetXInput");
+    const roomOffsetYInput = document.getElementById("roomOffsetYInput");
     const blockerSelect = document.getElementById("blockerSelect");
     const newBlockerShapeInput = document.getElementById("newBlockerShapeInput");
     const addBlockerBtn = document.getElementById("addBlockerBtn");
@@ -447,6 +453,14 @@
     const DEFAULT_HERO_ICON_SIZE = 44;
     const FEET_PER_GRID_CELL = 5;
     const DEFAULT_PIXELS_PER_FOOT = 10;
+    const MIN_PIXELS_PER_FOOT = 1;
+
+    function clampPixelsPerFoot(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return DEFAULT_PIXELS_PER_FOOT;
+      const rounded = Math.round(n * 10) / 10;
+      return Math.max(MIN_PIXELS_PER_FOOT, rounded);
+    }
 
     let zoom = 1;
     let offsetX = 0;
@@ -558,6 +572,20 @@
           console.warn("DungeonMaster: could not save to local storage.", error);
         }
       }, 400);
+    }
+
+    function syncRoomOffsetInputsFromState() {
+      roomOffsetXInput.value = String(Math.round(room.x));
+      roomOffsetYInput.value = String(Math.round(room.y));
+    }
+
+    function applyRoomOffsetFromInputs() {
+      room.x = Number(roomOffsetXInput.value);
+      room.y = Number(roomOffsetYInput.value);
+      if (!Number.isFinite(room.x)) room.x = 0;
+      if (!Number.isFinite(room.y)) room.y = 0;
+      roomOffsetXInput.value = String(room.x);
+      roomOffsetYInput.value = String(room.y);
     }
 
     function drawRoom() {
@@ -1118,6 +1146,8 @@
       ctx.translate(offsetX, offsetY);
       ctx.scale(zoom, zoom);
 
+      drawRoom();
+
       ctx.strokeStyle = "rgba(122, 162, 255, 0.18)";
       ctx.lineWidth = 1 / zoom;
       const spacing = pixelsPerFoot * FEET_PER_GRID_CELL;
@@ -1141,7 +1171,6 @@
         ctx.stroke();
       }
 
-      drawRoom();
       ctx.restore();
 
       drawFogOfWar(w, h, scale);
@@ -1607,10 +1636,13 @@
         throw new Error("Invalid room data.");
       }
 
-      room.x = Number(parsed.room.x) || 0;
-      room.y = Number(parsed.room.y) || 0;
-      pixelsPerFoot = Math.max(1, Number(parsed.room.pixelsPerFoot) || DEFAULT_PIXELS_PER_FOOT);
-      pixelsPerFootInput.value = String(pixelsPerFoot);
+      room.x = Number(parsed.room.x);
+      room.y = Number(parsed.room.y);
+      if (!Number.isFinite(room.x)) room.x = 0;
+      if (!Number.isFinite(room.y)) room.y = 0;
+      syncRoomOffsetInputsFromState();
+      pixelsPerFoot = clampPixelsPerFoot(parsed.room.pixelsPerFoot ?? DEFAULT_PIXELS_PER_FOOT);
+      pixelsPerFootInput.value = pixelsPerFoot.toFixed(1);
       showSightBlockers = parsed.room.showSightBlockers !== false;
       showBlockersInput.checked = showSightBlockers;
       if (parsed.room.sightLimitedFog !== undefined) {
@@ -1854,10 +1886,23 @@
     });
 
     pixelsPerFootInput.addEventListener("input", () => {
-      pixelsPerFoot = Math.max(1, Number(pixelsPerFootInput.value) || DEFAULT_PIXELS_PER_FOOT);
-      pixelsPerFootInput.value = String(pixelsPerFoot);
+      pixelsPerFoot = clampPixelsPerFoot(pixelsPerFootInput.value);
       drawBackground();
     });
+
+    pixelsPerFootInput.addEventListener("change", () => {
+      pixelsPerFoot = clampPixelsPerFoot(pixelsPerFootInput.value);
+      pixelsPerFootInput.value = pixelsPerFoot.toFixed(1);
+      drawBackground();
+    });
+
+    function onRoomOffsetInputChanged() {
+      applyRoomOffsetFromInputs();
+      drawBackground();
+    }
+
+    roomOffsetXInput.addEventListener("input", onRoomOffsetInputChanged);
+    roomOffsetYInput.addEventListener("input", onRoomOffsetInputChanged);
 
     saveRoomBtn.addEventListener("click", () => {
       saveRoomToDisk();
