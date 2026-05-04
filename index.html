@@ -339,12 +339,6 @@
           ctx.lineWidth = 2 / zoom;
           ctx.stroke();
         }
-
-        ctx.fillStyle = "#ffffff";
-        ctx.font = `${Math.max(12 / zoom, 11)}px Arial`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "bottom";
-        ctx.fillText(hero.name || "Hero", hero.x, hero.y - 10);
       }
     }
 
@@ -364,12 +358,6 @@
           ctx.lineWidth = 2 / zoom;
           ctx.stroke();
         }
-
-        ctx.fillStyle = "#ffc9c9";
-        ctx.font = `${Math.max(12 / zoom, 11)}px Arial`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "bottom";
-        ctx.fillText(monster.name || "Monster", monster.x, monster.y - 10);
       }
     }
 
