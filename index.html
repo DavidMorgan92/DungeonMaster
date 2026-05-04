@@ -218,6 +218,10 @@
     const ctx = canvas.getContext("2d");
     const fogCanvas = document.createElement("canvas");
     const fogCtx = fogCanvas.getContext("2d");
+    const visibilityUnionCanvas = document.createElement("canvas");
+    const visibilityUnionCtx = visibilityUnionCanvas.getContext("2d");
+    const tempVisibilityCanvas = document.createElement("canvas");
+    const tempVisibilityCtx = tempVisibilityCanvas.getContext("2d");
     const drawer = document.getElementById("drawer");
     const drawerToggle = document.getElementById("drawerToggle");
     const bgImageInput = document.getElementById("bgImageInput");
@@ -287,6 +291,10 @@
       canvas.style.height = height + "px";
       fogCanvas.width = Math.floor(width * scale);
       fogCanvas.height = Math.floor(height * scale);
+      visibilityUnionCanvas.width = fogCanvas.width;
+      visibilityUnionCanvas.height = fogCanvas.height;
+      tempVisibilityCanvas.width = fogCanvas.width;
+      tempVisibilityCanvas.height = fogCanvas.height;
       drawBackground();
     }
 
@@ -446,79 +454,6 @@
       ];
     }
 
-    function getSightBlockerSegments() {
-      const segments = [];
-      for (const blocker of sightBlockers) {
-        const corners = getBlockerCorners(blocker);
-        for (let i = 0; i < corners.length; i += 1) {
-          const a = corners[i];
-          const b = corners[(i + 1) % corners.length];
-          segments.push({ a, b });
-        }
-      }
-      return segments;
-    }
-
-    function raySegmentIntersection(originX, originY, dirX, dirY, segment) {
-      const v1x = originX - segment.a.x;
-      const v1y = originY - segment.a.y;
-      const v2x = segment.b.x - segment.a.x;
-      const v2y = segment.b.y - segment.a.y;
-      const cross = dirX * v2y - dirY * v2x;
-      if (Math.abs(cross) < 1e-9) return null;
-      const t = (v2x * v1y - v2y * v1x) / cross;
-      const u = (dirX * v1y - dirY * v1x) / cross;
-      if (t >= 0 && u >= 0 && u <= 1) {
-        return {
-          t,
-          x: originX + dirX * t,
-          y: originY + dirY * t
-        };
-      }
-      return null;
-    }
-
-    function castVisibilityRay(originX, originY, angle, maxDistance, segments) {
-      const dirX = Math.cos(angle);
-      const dirY = Math.sin(angle);
-      let nearestDistance = maxDistance;
-      let hitX = originX + dirX * maxDistance;
-      let hitY = originY + dirY * maxDistance;
-
-      for (const segment of segments) {
-        const hit = raySegmentIntersection(originX, originY, dirX, dirY, segment);
-        if (!hit) continue;
-        if (hit.t < nearestDistance) {
-          nearestDistance = hit.t;
-          hitX = hit.x;
-          hitY = hit.y;
-        }
-      }
-
-      return { angle, x: hitX, y: hitY };
-    }
-
-    function buildVisibilityPolygon(hero, rangePixels, segments) {
-      const rayAngles = [];
-      const epsilon = 0.00015;
-      const step = Math.PI / 90;
-      for (let angle = 0; angle < Math.PI * 2; angle += step) {
-        rayAngles.push(angle);
-      }
-
-      for (const blocker of sightBlockers) {
-        const corners = getBlockerCorners(blocker);
-        for (const corner of corners) {
-          const angle = Math.atan2(corner.y - hero.y, corner.x - hero.x);
-          rayAngles.push(angle - epsilon, angle, angle + epsilon);
-        }
-      }
-
-      const points = rayAngles.map((angle) => castVisibilityRay(hero.x, hero.y, angle, rangePixels, segments));
-      points.sort((a, b) => a.angle - b.angle);
-      return points;
-    }
-
     function worldToScreen(worldX, worldY) {
       return {
         x: worldX * zoom + offsetX,
@@ -526,34 +461,100 @@
       };
     }
 
+    function projectAwayFromHero(hero, point, projectDistance) {
+      const dx = point.x - hero.x;
+      const dy = point.y - hero.y;
+      const length = Math.hypot(dx, dy);
+      if (length < 0.0001) return { x: point.x, y: point.y };
+      const nx = dx / length;
+      const ny = dy / length;
+      return {
+        x: point.x + nx * projectDistance,
+        y: point.y + ny * projectDistance
+      };
+    }
+
+    function renderHeroBlockerShadows(targetCtx, hero, rangePixels) {
+      const projectDistance = Math.max(rangePixels * 2, 1);
+      for (const blocker of sightBlockers) {
+        const corners = getBlockerCorners(blocker);
+
+        for (let index = 0; index < corners.length; index += 1) {
+          const a = corners[index];
+          const b = corners[(index + 1) % corners.length];
+          const aProj = projectAwayFromHero(hero, a, projectDistance);
+          const bProj = projectAwayFromHero(hero, b, projectDistance);
+          const aScreen = worldToScreen(a.x, a.y);
+          const bScreen = worldToScreen(b.x, b.y);
+          const aProjScreen = worldToScreen(aProj.x, aProj.y);
+          const bProjScreen = worldToScreen(bProj.x, bProj.y);
+
+          targetCtx.beginPath();
+          targetCtx.moveTo(aScreen.x, aScreen.y);
+          targetCtx.lineTo(bScreen.x, bScreen.y);
+          targetCtx.lineTo(bProjScreen.x, bProjScreen.y);
+          targetCtx.lineTo(aProjScreen.x, aProjScreen.y);
+          targetCtx.closePath();
+          targetCtx.fill();
+        }
+
+        targetCtx.beginPath();
+        for (let i = 0; i < corners.length; i += 1) {
+          const screenCorner = worldToScreen(corners[i].x, corners[i].y);
+          if (i === 0) {
+            targetCtx.moveTo(screenCorner.x, screenCorner.y);
+          } else {
+            targetCtx.lineTo(screenCorner.x, screenCorner.y);
+          }
+        }
+        targetCtx.closePath();
+        targetCtx.fill();
+      }
+    }
+
     function drawFogOfWar(viewWidth, viewHeight, scale) {
       fogCtx.setTransform(1, 0, 0, 1, 0, 0);
       fogCtx.clearRect(0, 0, fogCanvas.width, fogCanvas.height);
-      fogCtx.setTransform(scale, 0, 0, scale, 0, 0);
       fogCtx.fillStyle = "#000000";
-      fogCtx.fillRect(0, 0, viewWidth, viewHeight);
+      fogCtx.fillRect(0, 0, fogCanvas.width, fogCanvas.height);
 
       if (heroes.length === 0) {
         ctx.drawImage(fogCanvas, 0, 0, viewWidth, viewHeight);
         return;
       }
 
-      const segments = getSightBlockerSegments();
-      fogCtx.globalCompositeOperation = "destination-out";
+      visibilityUnionCtx.setTransform(1, 0, 0, 1, 0, 0);
+      visibilityUnionCtx.clearRect(0, 0, visibilityUnionCanvas.width, visibilityUnionCanvas.height);
+
+      let anyHeroVision = false;
       for (const hero of heroes) {
         const rangePixels = hero.sightRangeFeet * pixelsPerFoot;
         if (rangePixels <= 0) continue;
-        const polygon = buildVisibilityPolygon(hero, rangePixels, segments);
-        if (polygon.length === 0) continue;
-        fogCtx.beginPath();
+        anyHeroVision = true;
         const heroScreen = worldToScreen(hero.x, hero.y);
-        fogCtx.moveTo(heroScreen.x, heroScreen.y);
-        for (const point of polygon) {
-          const pointScreen = worldToScreen(point.x, point.y);
-          fogCtx.lineTo(pointScreen.x, pointScreen.y);
-        }
-        fogCtx.closePath();
-        fogCtx.fill();
+
+        tempVisibilityCtx.setTransform(1, 0, 0, 1, 0, 0);
+        tempVisibilityCtx.clearRect(0, 0, tempVisibilityCanvas.width, tempVisibilityCanvas.height);
+        tempVisibilityCtx.setTransform(scale, 0, 0, scale, 0, 0);
+        tempVisibilityCtx.globalCompositeOperation = "source-over";
+        tempVisibilityCtx.fillStyle = "#ffffff";
+        tempVisibilityCtx.beginPath();
+        tempVisibilityCtx.arc(heroScreen.x, heroScreen.y, rangePixels * zoom, 0, Math.PI * 2);
+        tempVisibilityCtx.fill();
+
+        tempVisibilityCtx.globalCompositeOperation = "destination-out";
+        tempVisibilityCtx.fillStyle = "#000000";
+        renderHeroBlockerShadows(tempVisibilityCtx, hero, rangePixels);
+        tempVisibilityCtx.globalCompositeOperation = "source-over";
+
+        visibilityUnionCtx.setTransform(1, 0, 0, 1, 0, 0);
+        visibilityUnionCtx.globalCompositeOperation = "source-over";
+        visibilityUnionCtx.drawImage(tempVisibilityCanvas, 0, 0);
+      }
+
+      if (anyHeroVision) {
+        fogCtx.globalCompositeOperation = "destination-out";
+        fogCtx.drawImage(visibilityUnionCanvas, 0, 0);
       }
       fogCtx.globalCompositeOperation = "source-over";
       ctx.drawImage(fogCanvas, 0, 0, viewWidth, viewHeight);
