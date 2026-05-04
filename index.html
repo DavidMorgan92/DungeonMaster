@@ -86,7 +86,6 @@
 
     .drawer-content {
       padding: 6px 12px 12px;
-      white-space: nowrap;
       opacity: 1;
       transition: opacity 140ms ease;
       flex: 1;
@@ -112,6 +111,70 @@
       line-height: 1.4;
       color: #ced5e8;
       font-size: 14px;
+    }
+
+    .drawer-section {
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    .drawer-section:last-of-type {
+      border-bottom: none;
+    }
+
+    .drawer-section > summary {
+      list-style: none;
+      list-style-type: none;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: #ffffff;
+      padding: 12px 2px 10px;
+      user-select: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .drawer-section > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .drawer-section > summary::after {
+      content: "▾";
+      font-size: 11px;
+      opacity: 0.55;
+      flex-shrink: 0;
+    }
+
+    .drawer-section:not([open]) > summary::after {
+      content: "▸";
+    }
+
+    .drawer-section-body {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 0 0 14px;
+    }
+
+    .drawer-row--checkbox {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .drawer-row--checkbox input[type="checkbox"] {
+      width: auto;
+      flex-shrink: 0;
+    }
+
+    .drawer-row--checkbox label {
+      font-size: 13px;
+      color: #ced5e8;
+      cursor: pointer;
     }
 
     .control-group {
@@ -182,43 +245,60 @@
       <div class="drawer-content">
         <h2 class="drawer-title">Room Editor</h2>
 
-        <div class="control-group">
-          <span class="control-label">Room</span>
-          <label class="control-label" for="bgImageInput">Background Image</label>
-          <input id="bgImageInput" class="file-input" type="file" accept="image/*">
-          <label class="control-label" for="pixelsPerFootInput">Pixels Per Foot</label>
-          <input id="pixelsPerFootInput" class="number-input" type="number" min="1" step="1" value="10">
-          <label class="control-label" for="blockerSelect">Sight Blockers</label>
-          <label class="control-label" for="showBlockersInput">Show Sight Blockers</label>
-          <input id="showBlockersInput" type="checkbox" checked>
-          <select id="blockerSelect" class="select-input" size="5"></select>
-          <button id="addBlockerBtn" class="control-button" type="button">Add Sight Blocker</button>
-          <button id="removeBlockerBtn" class="control-button" type="button">Remove Selected Blocker</button>
-          <button id="saveRoomBtn" class="control-button" type="button">Save Room to Disk</button>
-          <button id="loadRoomBtn" class="control-button" type="button">Load Room from Disk</button>
-          <input id="loadRoomInput" class="hidden-input" type="file" accept=".json,application/json">
-        </div>
+        <details class="drawer-section" open>
+          <summary>Room</summary>
+          <div class="drawer-section-body">
+            <label class="control-label" for="bgImageInput">Background image</label>
+            <input id="bgImageInput" class="file-input" type="file" accept="image/*">
+            <label class="control-label" for="pixelsPerFootInput">Pixels per foot</label>
+            <input id="pixelsPerFootInput" class="number-input" type="number" min="1" step="1" value="10">
+            <button id="saveRoomBtn" class="control-button" type="button">Save room to disk</button>
+            <button id="loadRoomBtn" class="control-button" type="button">Load room from disk</button>
+            <input id="loadRoomInput" class="hidden-input" type="file" accept=".json,application/json">
+          </div>
+        </details>
 
-        <div class="control-group">
-          <span class="control-label">Heroes</span>
-          <select id="heroSelect" class="select-input" size="5"></select>
-          <input id="heroNameInput" class="text-input" type="text" placeholder="Hero name">
-          <input id="heroSightInput" class="number-input" type="number" min="0" placeholder="Sight range (ft)" value="60">
-          <label class="control-label" for="heroIconInput">Hero Icon</label>
-          <input id="heroIconInput" class="file-input" type="file" accept="image/*">
-          <button id="addHeroBtn" class="control-button" type="button">Add Hero</button>
-          <button id="removeHeroBtn" class="control-button" type="button">Remove Selected Hero</button>
-        </div>
+        <details class="drawer-section" open>
+          <summary>Sight blockers</summary>
+          <div class="drawer-section-body">
+            <div class="drawer-row--checkbox">
+              <input id="showBlockersInput" type="checkbox" checked>
+              <label for="showBlockersInput">Show on map</label>
+            </div>
+            <label class="control-label" for="blockerSelect">Blocker list</label>
+            <select id="blockerSelect" class="select-input" size="5"></select>
+            <button id="addBlockerBtn" class="control-button" type="button">Add sight blocker</button>
+            <button id="removeBlockerBtn" class="control-button" type="button">Remove selected blocker</button>
+          </div>
+        </details>
 
-        <div class="control-group">
-          <span class="control-label">Monsters</span>
-          <select id="monsterSelect" class="select-input" size="5"></select>
-          <input id="monsterNameInput" class="text-input" type="text" placeholder="Monster name">
-          <label class="control-label" for="monsterIconInput">Monster Icon</label>
-          <input id="monsterIconInput" class="file-input" type="file" accept="image/*">
-          <button id="addMonsterBtn" class="control-button" type="button">Add Monster</button>
-          <button id="removeMonsterBtn" class="control-button" type="button">Remove Selected Monster</button>
-        </div>
+        <details class="drawer-section" open>
+          <summary>Heroes</summary>
+          <div class="drawer-section-body">
+            <label class="control-label" for="heroSelect">Hero list</label>
+            <select id="heroSelect" class="select-input" size="5"></select>
+            <input id="heroNameInput" class="text-input" type="text" placeholder="Hero name">
+            <label class="control-label" for="heroSightInput">Sight range (ft)</label>
+            <input id="heroSightInput" class="number-input" type="number" min="0" placeholder="Sight range (ft)" value="60">
+            <label class="control-label" for="heroIconInput">Hero icon</label>
+            <input id="heroIconInput" class="file-input" type="file" accept="image/*">
+            <button id="addHeroBtn" class="control-button" type="button">Add hero</button>
+            <button id="removeHeroBtn" class="control-button" type="button">Remove selected hero</button>
+          </div>
+        </details>
+
+        <details class="drawer-section" open>
+          <summary>Monsters</summary>
+          <div class="drawer-section-body">
+            <label class="control-label" for="monsterSelect">Monster list</label>
+            <select id="monsterSelect" class="select-input" size="5"></select>
+            <input id="monsterNameInput" class="text-input" type="text" placeholder="Monster name">
+            <label class="control-label" for="monsterIconInput">Monster icon</label>
+            <input id="monsterIconInput" class="file-input" type="file" accept="image/*">
+            <button id="addMonsterBtn" class="control-button" type="button">Add monster</button>
+            <button id="removeMonsterBtn" class="control-button" type="button">Remove selected monster</button>
+          </div>
+        </details>
       </div>
     </aside>
   </div>
