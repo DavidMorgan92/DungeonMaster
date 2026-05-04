@@ -273,6 +273,10 @@
             <input id="bgImageInput" class="file-input" type="file" accept="image/*">
             <label class="control-label" for="pixelsPerFootInput">Pixels per foot</label>
             <input id="pixelsPerFootInput" class="number-input" type="number" min="1" step="1" value="10">
+            <div class="drawer-row--checkbox">
+              <input id="sightLimitedFogInput" type="checkbox">
+              <label for="sightLimitedFogInput">Fog of war (hero sight)</label>
+            </div>
             <button id="saveRoomBtn" class="control-button" type="button">Save room to disk</button>
             <button id="loadRoomBtn" class="control-button" type="button">Load room from disk</button>
             <input id="loadRoomInput" class="hidden-input" type="file" accept=".json,application/json">
@@ -350,6 +354,7 @@
     const addBlockerBtn = document.getElementById("addBlockerBtn");
     const removeBlockerBtn = document.getElementById("removeBlockerBtn");
     const showBlockersInput = document.getElementById("showBlockersInput");
+    const sightLimitedFogInput = document.getElementById("sightLimitedFogInput");
     const heroNameInput = document.getElementById("heroNameInput");
     const heroSightInput = document.getElementById("heroSightInput");
     const heroIconInput = document.getElementById("heroIconInput");
@@ -390,6 +395,7 @@
     let pixelsPerFoot = DEFAULT_PIXELS_PER_FOOT;
     let sightBlockers = [];
     let showSightBlockers = true;
+    let sightLimitedFog = false;
     const interactionState = {
       mode: null,
       blockerId: null,
@@ -698,6 +704,7 @@
     }
 
     function isPointInShadowForHero(hero, px, py) {
+      if (!sightLimitedFog) return false;
       const rangePixels = heroSightRangePixels(hero);
       const projectDistance = shadowProjectDistance(rangePixels);
       for (const blocker of sightBlockers) {
@@ -731,6 +738,7 @@
     }
 
     function isWorldPointVisibleToHero(hero, px, py) {
+      if (!sightLimitedFog) return true;
       const rangePixels = heroSightRangePixels(hero);
       if (rangePixels <= 0) return false;
       const dx = px - hero.x;
@@ -741,6 +749,7 @@
     }
 
     function isWorldPointVisibleToAnyHero(px, py) {
+      if (!sightLimitedFog) return true;
       for (const hero of heroes) {
         if (isWorldPointVisibleToHero(hero, px, py)) return true;
       }
@@ -803,6 +812,10 @@
     }
 
     function drawFogOfWar(viewWidth, viewHeight, scale) {
+      if (!sightLimitedFog) {
+        return;
+      }
+
       fogCtx.setTransform(1, 0, 0, 1, 0, 0);
       fogCtx.clearRect(0, 0, fogCanvas.width, fogCanvas.height);
       fogCtx.fillStyle = "#000000";
@@ -1365,7 +1378,8 @@
           y: room.y,
           backgroundImageDataUrl: room.backgroundImageDataUrl,
           pixelsPerFoot,
-          showSightBlockers
+          showSightBlockers,
+          sightLimitedFog
         },
         heroes: heroes.map((hero) => ({
           id: hero.id,
@@ -1415,6 +1429,12 @@
       pixelsPerFootInput.value = String(pixelsPerFoot);
       showSightBlockers = parsed.room.showSightBlockers !== false;
       showBlockersInput.checked = showSightBlockers;
+      if (parsed.room.sightLimitedFog !== undefined) {
+        sightLimitedFog = parsed.room.sightLimitedFog === true;
+      } else {
+        sightLimitedFog = parsed.room.renderBlockerShadows === true;
+      }
+      sightLimitedFogInput.checked = sightLimitedFog;
       zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, Number(parsed.camera?.zoom) || 1));
       offsetX = Number(parsed.camera?.offsetX) || 0;
       offsetY = Number(parsed.camera?.offsetY) || 0;
@@ -1559,6 +1579,11 @@
         interactionState.blockerId = null;
         interactionState.monsterId = null;
       }
+      drawBackground();
+    });
+
+    sightLimitedFogInput.addEventListener("change", () => {
+      sightLimitedFog = sightLimitedFogInput.checked;
       drawBackground();
     });
 
