@@ -267,6 +267,11 @@
             </div>
             <label class="control-label" for="blockerSelect">Blocker list</label>
             <select id="blockerSelect" class="select-input" size="5"></select>
+            <label class="control-label" for="newBlockerShapeInput">New blocker shape</label>
+            <select id="newBlockerShapeInput" class="select-input">
+              <option value="rect">Rectangle</option>
+              <option value="circle">Circle</option>
+            </select>
             <button id="addBlockerBtn" class="control-button" type="button">Add sight blocker</button>
             <button id="removeBlockerBtn" class="control-button" type="button">Remove selected blocker</button>
           </div>
@@ -320,6 +325,7 @@
     const loadRoomInput = document.getElementById("loadRoomInput");
     const pixelsPerFootInput = document.getElementById("pixelsPerFootInput");
     const blockerSelect = document.getElementById("blockerSelect");
+    const newBlockerShapeInput = document.getElementById("newBlockerShapeInput");
     const addBlockerBtn = document.getElementById("addBlockerBtn");
     const removeBlockerBtn = document.getElementById("removeBlockerBtn");
     const showBlockersInput = document.getElementById("showBlockersInput");
@@ -520,18 +526,29 @@
       };
     }
 
+    function blockerIsCircle(blocker) {
+      return blocker.kind === "circle";
+    }
+
     function drawSightBlockers() {
       if (!showSightBlockers) return;
       for (const blocker of sightBlockers) {
-        ctx.save();
-        ctx.translate(blocker.cx, blocker.cy);
-        ctx.rotate(blocker.rotation);
         ctx.fillStyle = "rgba(255, 80, 80, 0.16)";
         ctx.strokeStyle = "rgba(255, 105, 105, 0.95)";
         ctx.lineWidth = 2 / zoom;
-        ctx.fillRect(-blocker.width / 2, -blocker.height / 2, blocker.width, blocker.height);
-        ctx.strokeRect(-blocker.width / 2, -blocker.height / 2, blocker.width, blocker.height);
-        ctx.restore();
+        if (blockerIsCircle(blocker)) {
+          ctx.beginPath();
+          ctx.arc(blocker.cx, blocker.cy, blocker.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.save();
+          ctx.translate(blocker.cx, blocker.cy);
+          ctx.rotate(blocker.rotation);
+          ctx.fillRect(-blocker.width / 2, -blocker.height / 2, blocker.width, blocker.height);
+          ctx.strokeRect(-blocker.width / 2, -blocker.height / 2, blocker.width, blocker.height);
+          ctx.restore();
+        }
       }
     }
 
@@ -539,6 +556,22 @@
       if (!showSightBlockers) return;
       const selected = getSelectedBlocker();
       if (!selected) return;
+
+      const drawHandleWorld = (worldX, worldY, fill) => {
+        ctx.beginPath();
+        ctx.arc(worldX, worldY, 7 / zoom, 0, Math.PI * 2);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.5 / zoom;
+        ctx.stroke();
+      };
+
+      if (blockerIsCircle(selected)) {
+        drawHandleWorld(selected.cx, selected.cy, "#6fffe9");
+        drawHandleWorld(selected.cx + selected.radius, selected.cy, "#ffc857");
+        return;
+      }
 
       const halfW = selected.width / 2;
       const halfH = selected.height / 2;
@@ -553,13 +586,7 @@
 
       const drawHandle = (local, fill) => {
         const world = blockerLocalToWorld(selected, local.x, local.y);
-        ctx.beginPath();
-        ctx.arc(world.x, world.y, 7 / zoom, 0, Math.PI * 2);
-        ctx.fillStyle = fill;
-        ctx.fill();
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 1.5 / zoom;
-        ctx.stroke();
+        drawHandleWorld(world.x, world.y, fill);
       };
 
       const topCenter = blockerLocalToWorld(selected, 0, -halfH);
@@ -577,6 +604,7 @@
     }
 
     function getBlockerCorners(blocker) {
+      if (blockerIsCircle(blocker)) return [];
       const halfW = blocker.width / 2;
       const halfH = blocker.height / 2;
       return [
@@ -585,6 +613,27 @@
         blockerLocalToWorld(blocker, halfW, halfH),
         blockerLocalToWorld(blocker, -halfW, halfH)
       ];
+    }
+
+    function getCircleShadowQuadWorld(hero, blocker, projectDistance) {
+      const cx = blocker.cx;
+      const cy = blocker.cy;
+      const r = blocker.radius;
+      let vx = cx - hero.x;
+      let vy = cy - hero.y;
+      let len = Math.hypot(vx, vy);
+      if (len < 1e-6) {
+        vx = 1;
+        vy = 0;
+        len = 1;
+      }
+      const nx = -vy / len;
+      const ny = vx / len;
+      const p1 = { x: cx + nx * r, y: cy + ny * r };
+      const p2 = { x: cx - nx * r, y: cy - ny * r };
+      const p1Proj = projectAwayFromHero(hero, p1, projectDistance);
+      const p2Proj = projectAwayFromHero(hero, p2, projectDistance);
+      return [p1, p2, p2Proj, p1Proj];
     }
 
     function worldToScreen(worldX, worldY) {
@@ -626,18 +675,30 @@
       const rangePixels = hero.sightRangeFeet * pixelsPerFoot;
       const projectDistance = Math.max(rangePixels * 2, 1);
       for (const blocker of sightBlockers) {
-        const local = worldToBlockerLocal(blocker, px, py);
-        if (Math.abs(local.x) <= blocker.width / 2 && Math.abs(local.y) <= blocker.height / 2) {
-          return true;
-        }
-        const corners = getBlockerCorners(blocker);
-        for (let index = 0; index < corners.length; index += 1) {
-          const a = corners[index];
-          const b = corners[(index + 1) % corners.length];
-          const aProj = projectAwayFromHero(hero, a, projectDistance);
-          const bProj = projectAwayFromHero(hero, b, projectDistance);
-          if (pointInPolygonXY(px, py, [a, b, bProj, aProj])) {
+        if (blockerIsCircle(blocker)) {
+          const dx = px - blocker.cx;
+          const dy = py - blocker.cy;
+          if (dx * dx + dy * dy <= blocker.radius * blocker.radius) {
             return true;
+          }
+          const quad = getCircleShadowQuadWorld(hero, blocker, projectDistance);
+          if (pointInPolygonXY(px, py, quad)) {
+            return true;
+          }
+        } else {
+          const local = worldToBlockerLocal(blocker, px, py);
+          if (Math.abs(local.x) <= blocker.width / 2 && Math.abs(local.y) <= blocker.height / 2) {
+            return true;
+          }
+          const corners = getBlockerCorners(blocker);
+          for (let index = 0; index < corners.length; index += 1) {
+            const a = corners[index];
+            const b = corners[(index + 1) % corners.length];
+            const aProj = projectAwayFromHero(hero, a, projectDistance);
+            const bProj = projectAwayFromHero(hero, b, projectDistance);
+            if (pointInPolygonXY(px, py, [a, b, bProj, aProj])) {
+              return true;
+            }
           }
         }
       }
@@ -664,38 +725,55 @@
     function renderHeroBlockerShadows(targetCtx, hero, rangePixels) {
       const projectDistance = Math.max(rangePixels * 2, 1);
       for (const blocker of sightBlockers) {
-        const corners = getBlockerCorners(blocker);
+        if (blockerIsCircle(blocker)) {
+          const quad = getCircleShadowQuadWorld(hero, blocker, projectDistance);
+          targetCtx.beginPath();
+          for (let i = 0; i < quad.length; i += 1) {
+            const s = worldToScreen(quad[i].x, quad[i].y);
+            if (i === 0) targetCtx.moveTo(s.x, s.y);
+            else targetCtx.lineTo(s.x, s.y);
+          }
+          targetCtx.closePath();
+          targetCtx.fill();
 
-        for (let index = 0; index < corners.length; index += 1) {
-          const a = corners[index];
-          const b = corners[(index + 1) % corners.length];
-          const aProj = projectAwayFromHero(hero, a, projectDistance);
-          const bProj = projectAwayFromHero(hero, b, projectDistance);
-          const aScreen = worldToScreen(a.x, a.y);
-          const bScreen = worldToScreen(b.x, b.y);
-          const aProjScreen = worldToScreen(aProj.x, aProj.y);
-          const bProjScreen = worldToScreen(bProj.x, bProj.y);
+          const cScreen = worldToScreen(blocker.cx, blocker.cy);
+          targetCtx.beginPath();
+          targetCtx.arc(cScreen.x, cScreen.y, blocker.radius * zoom, 0, Math.PI * 2);
+          targetCtx.fill();
+        } else {
+          const corners = getBlockerCorners(blocker);
+
+          for (let index = 0; index < corners.length; index += 1) {
+            const a = corners[index];
+            const b = corners[(index + 1) % corners.length];
+            const aProj = projectAwayFromHero(hero, a, projectDistance);
+            const bProj = projectAwayFromHero(hero, b, projectDistance);
+            const aScreen = worldToScreen(a.x, a.y);
+            const bScreen = worldToScreen(b.x, b.y);
+            const aProjScreen = worldToScreen(aProj.x, aProj.y);
+            const bProjScreen = worldToScreen(bProj.x, bProj.y);
+
+            targetCtx.beginPath();
+            targetCtx.moveTo(aScreen.x, aScreen.y);
+            targetCtx.lineTo(bScreen.x, bScreen.y);
+            targetCtx.lineTo(bProjScreen.x, bProjScreen.y);
+            targetCtx.lineTo(aProjScreen.x, aProjScreen.y);
+            targetCtx.closePath();
+            targetCtx.fill();
+          }
 
           targetCtx.beginPath();
-          targetCtx.moveTo(aScreen.x, aScreen.y);
-          targetCtx.lineTo(bScreen.x, bScreen.y);
-          targetCtx.lineTo(bProjScreen.x, bProjScreen.y);
-          targetCtx.lineTo(aProjScreen.x, aProjScreen.y);
+          for (let i = 0; i < corners.length; i += 1) {
+            const screenCorner = worldToScreen(corners[i].x, corners[i].y);
+            if (i === 0) {
+              targetCtx.moveTo(screenCorner.x, screenCorner.y);
+            } else {
+              targetCtx.lineTo(screenCorner.x, screenCorner.y);
+            }
+          }
           targetCtx.closePath();
           targetCtx.fill();
         }
-
-        targetCtx.beginPath();
-        for (let i = 0; i < corners.length; i += 1) {
-          const screenCorner = worldToScreen(corners[i].x, corners[i].y);
-          if (i === 0) {
-            targetCtx.moveTo(screenCorner.x, screenCorner.y);
-          } else {
-            targetCtx.lineTo(screenCorner.x, screenCorner.y);
-          }
-        }
-        targetCtx.closePath();
-        targetCtx.fill();
       }
     }
 
@@ -752,6 +830,22 @@
       const selected = getSelectedBlocker();
       if (!selected) return null;
       const handleRadius = 10 / zoom;
+
+      if (blockerIsCircle(selected)) {
+        const circleControls = [
+          { type: "move", wx: selected.cx, wy: selected.cy },
+          { type: "circle-resize", wx: selected.cx + selected.radius, wy: selected.cy }
+        ];
+        for (const control of circleControls) {
+          const dx = worldX - control.wx;
+          const dy = worldY - control.wy;
+          if (dx * dx + dy * dy <= handleRadius * handleRadius) {
+            return { blocker: selected, control };
+          }
+        }
+        return null;
+      }
+
       const halfW = selected.width / 2;
       const halfH = selected.height / 2;
       const controls = [
@@ -778,9 +872,17 @@
       if (!showSightBlockers) return null;
       for (let index = sightBlockers.length - 1; index >= 0; index -= 1) {
         const blocker = sightBlockers[index];
-        const local = worldToBlockerLocal(blocker, worldX, worldY);
-        if (Math.abs(local.x) <= blocker.width / 2 && Math.abs(local.y) <= blocker.height / 2) {
-          return blocker;
+        if (blockerIsCircle(blocker)) {
+          const dx = worldX - blocker.cx;
+          const dy = worldY - blocker.cy;
+          if (dx * dx + dy * dy <= blocker.radius * blocker.radius) {
+            return blocker;
+          }
+        } else {
+          const local = worldToBlockerLocal(blocker, worldX, worldY);
+          if (Math.abs(local.x) <= blocker.width / 2 && Math.abs(local.y) <= blocker.height / 2) {
+            return blocker;
+          }
         }
       }
       return null;
@@ -973,7 +1075,8 @@
         const blocker = sightBlockers[index];
         const option = document.createElement("option");
         option.value = blocker.id;
-        option.textContent = blocker.name || `Blocker ${index + 1}`;
+        const shapePrefix = blockerIsCircle(blocker) ? "○ " : "▭ ";
+        option.textContent = shapePrefix + (blocker.name || `Blocker ${index + 1}`);
         blockerSelect.appendChild(option);
       }
       const exists = sightBlockers.some((blocker) => blocker.id === previousValue);
@@ -1116,15 +1219,29 @@
 
     function addSightBlocker() {
       const centerWorld = clientToWorld(window.innerWidth / 2, window.innerHeight / 2);
-      const blocker = {
-        id: createBlockerId(),
-        name: `Blocker ${sightBlockers.length + 1}`,
-        cx: centerWorld.x,
-        cy: centerWorld.y,
-        width: 12 * pixelsPerFoot,
-        height: 8 * pixelsPerFoot,
-        rotation: 0
-      };
+      const shape = newBlockerShapeInput.value;
+      let blocker;
+      if (shape === "circle") {
+        blocker = {
+          kind: "circle",
+          id: createBlockerId(),
+          name: `Circle ${sightBlockers.length + 1}`,
+          cx: centerWorld.x,
+          cy: centerWorld.y,
+          radius: Math.max(5, 4 * pixelsPerFoot)
+        };
+      } else {
+        blocker = {
+          kind: "rect",
+          id: createBlockerId(),
+          name: `Blocker ${sightBlockers.length + 1}`,
+          cx: centerWorld.x,
+          cy: centerWorld.y,
+          width: 12 * pixelsPerFoot,
+          height: 8 * pixelsPerFoot,
+          rotation: 0
+        };
+      }
       sightBlockers.push(blocker);
       refreshBlockerSelect();
       blockerSelect.value = blocker.id;
@@ -1172,15 +1289,28 @@
           sightRangeFeet: hero.sightRangeFeet,
           iconDataUrl: hero.iconDataUrl
         })),
-        sightBlockers: sightBlockers.map((blocker) => ({
-          id: blocker.id,
-          name: blocker.name,
-          cx: blocker.cx,
-          cy: blocker.cy,
-          width: blocker.width,
-          height: blocker.height,
-          rotation: blocker.rotation
-        })),
+        sightBlockers: sightBlockers.map((blocker) => {
+          if (blockerIsCircle(blocker)) {
+            return {
+              id: blocker.id,
+              name: blocker.name,
+              kind: "circle",
+              cx: blocker.cx,
+              cy: blocker.cy,
+              radius: blocker.radius
+            };
+          }
+          return {
+            id: blocker.id,
+            name: blocker.name,
+            kind: "rect",
+            cx: blocker.cx,
+            cy: blocker.cy,
+            width: blocker.width,
+            height: blocker.height,
+            rotation: blocker.rotation
+          };
+        }),
         monsters: monsters.map((monster) => ({
           id: monster.id,
           name: monster.name,
@@ -1241,15 +1371,33 @@
       }
       heroes = hydratedHeroes;
       refreshHeroSelect();
-      sightBlockers = loadedBlockers.map((blocker, index) => ({
-        id: typeof blocker.id === "string" ? blocker.id : createBlockerId(),
-        name: typeof blocker.name === "string" ? blocker.name : `Blocker ${index + 1}`,
-        cx: Number(blocker.cx) || 0,
-        cy: Number(blocker.cy) || 0,
-        width: Math.max(5, Number(blocker.width) || 120),
-        height: Math.max(5, Number(blocker.height) || 80),
-        rotation: Number(blocker.rotation) || 0
-      }));
+      sightBlockers = loadedBlockers.map((blocker, index) => {
+        const id = typeof blocker.id === "string" ? blocker.id : createBlockerId();
+        const name = typeof blocker.name === "string" ? blocker.name : `Blocker ${index + 1}`;
+        const cx = Number(blocker.cx) || 0;
+        const cy = Number(blocker.cy) || 0;
+        const legacyCircle = blocker.kind === "circle" || (blocker.radius != null && blocker.width == null && blocker.height == null);
+        if (legacyCircle) {
+          return {
+            kind: "circle",
+            id,
+            name,
+            cx,
+            cy,
+            radius: Math.max(5, Number(blocker.radius) || 40)
+          };
+        }
+        return {
+          kind: "rect",
+          id,
+          name,
+          cx,
+          cy,
+          width: Math.max(5, Number(blocker.width) || 120),
+          height: Math.max(5, Number(blocker.height) || 80),
+          rotation: Number(blocker.rotation) || 0
+        };
+      });
       refreshBlockerSelect();
       const hydratedMonsters = [];
       for (const monster of loadedMonsters) {
@@ -1439,6 +1587,8 @@
             interactionState.mode = "blocker-move";
             interactionState.moveOffsetX = worldPoint.x - blocker.cx;
             interactionState.moveOffsetY = worldPoint.y - blocker.cy;
+          } else if (control.type === "circle-resize") {
+            interactionState.mode = "blocker-circle-resize";
           } else if (control.type === "rotate") {
             interactionState.mode = "blocker-rotate";
             const angle = Math.atan2(worldPoint.y - blocker.cy, worldPoint.x - blocker.cx);
@@ -1516,6 +1666,14 @@
         monster.y = nextY;
         refreshMonsterSelect();
         monsterSelect.value = monster.id;
+        drawBackground();
+        return;
+      }
+      if (interactionState.mode === "blocker-circle-resize") {
+        const blocker = sightBlockers.find((entry) => entry.id === interactionState.blockerId);
+        if (!blocker || !blockerIsCircle(blocker)) return;
+        const dist = Math.hypot(worldPoint.x - blocker.cx, worldPoint.y - blocker.cy);
+        blocker.radius = Math.max(5, dist);
         drawBackground();
         return;
       }
