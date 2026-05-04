@@ -11,6 +11,7 @@
       --drawer-bg: #1f2430;
       --drawer-fg: #eef1f8;
       --accent: #7aa2ff;
+      --toolbar-height: 44px;
     }
 
     * {
@@ -33,25 +34,80 @@
       height: 100%;
     }
 
+    #toolbar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: var(--toolbar-height);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 10px;
+      background: linear-gradient(180deg, #252a38 0%, #1a1f2e 100%);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      z-index: 2;
+      box-sizing: border-box;
+    }
+
+    .toolbar-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 36px;
+      height: 32px;
+      padding: 0;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--drawer-fg);
+      cursor: pointer;
+    }
+
+    .toolbar-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .toolbar-btn[aria-pressed="true"] {
+      background: rgba(122, 162, 255, 0.35);
+      border-color: rgba(122, 162, 255, 0.55);
+      color: #ffffff;
+    }
+
+    .toolbar-btn svg {
+      width: 20px;
+      height: 20px;
+      display: block;
+    }
+
     #mainCanvas {
       position: absolute;
-      inset: 0;
+      left: 0;
+      right: 0;
+      top: var(--toolbar-height);
+      bottom: 0;
       display: block;
       width: 100%;
-      height: 100%;
+      height: calc(100% - var(--toolbar-height));
       z-index: 0;
       cursor: grab;
+      touch-action: none;
+      user-select: none;
     }
 
     #mainCanvas.dragging {
       cursor: grabbing;
     }
 
+    #mainCanvas.ruler-cursor {
+      cursor: crosshair;
+    }
+
     #drawer {
       position: absolute;
-      top: 0;
+      top: var(--toolbar-height);
       left: 0;
-      height: 100%;
+      height: calc(100% - var(--toolbar-height));
       width: var(--drawer-width);
       background: var(--drawer-bg);
       color: var(--drawer-fg);
@@ -259,6 +315,22 @@
 </head>
 <body>
   <div id="app">
+    <div id="toolbar" role="toolbar" aria-label="Tools">
+      <button type="button" id="toolHandBtn" class="toolbar-btn" aria-pressed="true" title="Pan / select (hand)" aria-label="Hand tool">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7.5 11.5v-5a1.5 1.5 0 0 1 3 0v4" />
+          <path d="M10.5 10.5V5.25a1.5 1.5 0 0 1 3 0V11" />
+          <path d="M13.5 10.5V6a1.5 1.5 0 0 1 3 0v8.5a6 6 0 0 1-5.25 5.96l-.19.02a5 5 0 0 1-4.5-3.68L4.2 12.3a1.25 1.25 0 1 1 2.35-.85l1.6 4.38" />
+        </svg>
+      </button>
+      <button type="button" id="toolRulerBtn" class="toolbar-btn" aria-pressed="false" title="Measure distance (ruler)" aria-label="Ruler tool">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+          <path d="M3 15.5 15.5 3l5 5L8 20.5 3 15.5z" />
+          <path d="m10 6 2 2M7.5 8.5l2 2M5 11l2 2" />
+        </svg>
+      </button>
+    </div>
+
     <canvas id="mainCanvas"></canvas>
 
     <aside id="drawer" aria-label="Left drawer">
@@ -420,10 +492,22 @@
     let restoreFromStorageInProgress = false;
     let persistToStorageTimer = null;
 
+    let activeTool = "hand";
+    let rulerMeasure = null;
+    let isRulerDragging = false;
+
+    const toolHandBtn = document.getElementById("toolHandBtn");
+    const toolRulerBtn = document.getElementById("toolRulerBtn");
+
+    function getToolbarHeight() {
+      const el = document.getElementById("toolbar");
+      return el ? el.getBoundingClientRect().height : 44;
+    }
+
     function applyCanvasSize() {
       const scale = window.devicePixelRatio || 1;
       const width = window.innerWidth;
-      const height = window.innerHeight;
+      const height = Math.max(1, Math.floor(window.innerHeight - getToolbarHeight()));
       canvas.width = Math.floor(width * scale);
       canvas.height = Math.floor(height * scale);
       canvas.style.width = width + "px";
@@ -434,6 +518,21 @@
       visibilityUnionCanvas.height = fogCanvas.height;
       tempVisibilityCanvas.width = fogCanvas.width;
       tempVisibilityCanvas.height = fogCanvas.height;
+    }
+
+    function clientToCanvasCss(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: clientX - rect.left,
+        y: clientY - rect.top
+      };
+    }
+
+    function updateToolUi() {
+      const isHand = activeTool === "hand";
+      toolHandBtn.setAttribute("aria-pressed", isHand ? "true" : "false");
+      toolRulerBtn.setAttribute("aria-pressed", !isHand ? "true" : "false");
+      canvas.classList.toggle("ruler-cursor", activeTool === "ruler");
     }
 
     function resizeCanvas() {
@@ -514,10 +613,16 @@
     }
 
     function clientToWorld(clientX, clientY) {
+      const p = clientToCanvasCss(clientX, clientY);
       return {
-        x: (clientX - offsetX) / zoom,
-        y: (clientY - offsetY) / zoom
+        x: (p.x - offsetX) / zoom,
+        y: (p.y - offsetY) / zoom
       };
+    }
+
+    function viewportCenterWorld() {
+      const rect = canvas.getBoundingClientRect();
+      return clientToWorld(rect.left + rect.width / 2, rect.top + rect.height / 2);
     }
 
     function hitTestHero(worldX, worldY) {
@@ -953,9 +1058,51 @@
       return null;
     }
 
+    function drawRulerLineWorld() {
+      if (!rulerMeasure || activeTool !== "ruler") return;
+      const { x0, y0, x1, y1 } = rulerMeasure;
+      ctx.strokeStyle = "rgba(122, 162, 255, 0.95)";
+      ctx.lineWidth = 2 / zoom;
+      ctx.setLineDash([6 / zoom, 4 / zoom]);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    function drawRulerLabelScreen(scale) {
+      if (!rulerMeasure || activeTool !== "ruler") return;
+      const { x0, y0, x1, y1 } = rulerMeasure;
+      const feet = Math.hypot(x1 - x0, y1 - y0) / pixelsPerFoot;
+      const label = `${feet < 0.05 ? "0" : feet.toFixed(1)} ft`;
+      const midX = (x0 + x1) / 2;
+      const midY = (y0 + y1) / 2;
+      const screen = worldToScreen(midX, midY);
+      ctx.save();
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      ctx.font = "600 13px Arial, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const padX = 8;
+      const padY = 5;
+      const tw = ctx.measureText(label).width + padX * 2;
+      const th = 24;
+      const bx = screen.x - tw / 2;
+      const by = screen.y - th - 10;
+      ctx.fillStyle = "rgba(16, 20, 28, 0.92)";
+      ctx.strokeStyle = "rgba(122, 162, 255, 0.45)";
+      ctx.lineWidth = 1;
+      ctx.fillRect(bx, by, tw, th);
+      ctx.strokeRect(bx, by, tw, th);
+      ctx.fillStyle = "#eef1f8";
+      ctx.fillText(label, screen.x, by + th / 2);
+      ctx.restore();
+    }
+
     function drawBackground() {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
+      const w = canvas.offsetWidth || window.innerWidth;
+      const h = canvas.offsetHeight || Math.max(1, window.innerHeight - getToolbarHeight());
       const scale = window.devicePixelRatio || 1;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -1006,7 +1153,10 @@
       drawMonsters();
       drawHeroes();
       drawSelectedBlockerControls();
+      drawRulerLineWorld();
       ctx.restore();
+
+      drawRulerLabelScreen(scale);
 
       schedulePersistToLocalStorage();
     }
@@ -1016,19 +1166,21 @@
       const nextZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, previousZoom * zoomMultiplier));
       if (nextZoom === previousZoom) return;
 
-      const worldX = (clientX - offsetX) / previousZoom;
-      const worldY = (clientY - offsetY) / previousZoom;
+      const p = clientToCanvasCss(clientX, clientY);
+      const worldX = (p.x - offsetX) / previousZoom;
+      const worldY = (p.y - offsetY) / previousZoom;
 
       zoom = nextZoom;
-      offsetX = clientX - worldX * zoom;
-      offsetY = clientY - worldY * zoom;
+      offsetX = p.x - worldX * zoom;
+      offsetY = p.y - worldY * zoom;
       drawBackground();
     }
 
     function beginDrag(clientX, clientY) {
+      const p = clientToCanvasCss(clientX, clientY);
       isDragging = true;
-      dragStartX = clientX;
-      dragStartY = clientY;
+      dragStartX = p.x;
+      dragStartY = p.y;
       dragOriginOffsetX = offsetX;
       dragOriginOffsetY = offsetY;
       canvas.classList.add("dragging");
@@ -1036,8 +1188,9 @@
 
     function dragTo(clientX, clientY) {
       if (!isDragging) return;
-      offsetX = dragOriginOffsetX + (clientX - dragStartX);
-      offsetY = dragOriginOffsetY + (clientY - dragStartY);
+      const p = clientToCanvasCss(clientX, clientY);
+      offsetX = dragOriginOffsetX + (p.x - dragStartX);
+      offsetY = dragOriginOffsetY + (p.y - dragStartY);
       drawBackground();
     }
 
@@ -1047,8 +1200,8 @@
     }
 
     function centerRoomInView() {
-      const viewportW = window.innerWidth;
-      const viewportH = window.innerHeight;
+      const viewportW = canvas.offsetWidth || window.innerWidth;
+      const viewportH = canvas.offsetHeight || Math.max(1, window.innerHeight - getToolbarHeight());
       if (roomBackgroundImage) {
         const roomCenterX = room.x + roomBackgroundImage.naturalWidth / 2;
         const roomCenterY = room.y + roomBackgroundImage.naturalHeight / 2;
@@ -1210,7 +1363,7 @@
 
     async function addHero() {
       const name = heroNameInput.value.trim() || `Hero ${heroes.length + 1}`;
-      const centerWorld = clientToWorld(window.innerWidth / 2, window.innerHeight / 2);
+      const centerWorld = viewportCenterWorld();
       const x = centerWorld.x;
       const y = centerWorld.y;
       const sightRangeFeet = Math.max(0, Number(heroSightInput.value) || 0);
@@ -1249,7 +1402,7 @@
 
     async function addMonster() {
       const name = monsterNameInput.value.trim() || `Monster ${monsters.length + 1}`;
-      const centerWorld = clientToWorld(window.innerWidth / 2, window.innerHeight / 2);
+      const centerWorld = viewportCenterWorld();
       const x = centerWorld.x;
       const y = centerWorld.y;
       const iconDataUrl = pendingMonsterIconDataUrl;
@@ -1285,7 +1438,7 @@
     }
 
     function addSightBlocker() {
-      const centerWorld = clientToWorld(window.innerWidth / 2, window.innerHeight / 2);
+      const centerWorld = viewportCenterWorld();
       const shape = newBlockerShapeInput.value;
       let blocker;
       if (shape === "circle") {
@@ -1557,6 +1710,7 @@
       }
       updateDrawerUi();
       allowLocalStoragePersist = true;
+      updateToolUi();
       schedulePersistToLocalStorage();
     }
 
@@ -1571,6 +1725,22 @@
       drawer.classList.toggle("collapsed");
       updateDrawerUi();
       schedulePersistToLocalStorage();
+    });
+
+    toolHandBtn.addEventListener("click", () => {
+      activeTool = "hand";
+      isRulerDragging = false;
+      rulerMeasure = null;
+      updateToolUi();
+      drawBackground();
+    });
+
+    toolRulerBtn.addEventListener("click", () => {
+      activeTool = "ruler";
+      isRulerDragging = false;
+      rulerMeasure = null;
+      updateToolUi();
+      drawBackground();
     });
 
     bgImageInput.addEventListener("change", async (event) => {
@@ -1711,6 +1881,17 @@
     canvas.addEventListener("mousedown", (event) => {
       if (event.button !== 0) return;
       const worldPoint = clientToWorld(event.clientX, event.clientY);
+      if (activeTool === "ruler") {
+        isRulerDragging = true;
+        rulerMeasure = {
+          x0: worldPoint.x,
+          y0: worldPoint.y,
+          x1: worldPoint.x,
+          y1: worldPoint.y
+        };
+        drawBackground();
+        return;
+      }
       if (showSightBlockers) {
         const blockerControlHit = hitTestBlockerControls(worldPoint.x, worldPoint.y);
         if (blockerControlHit) {
@@ -1775,6 +1956,12 @@
 
     window.addEventListener("mousemove", (event) => {
       const worldPoint = clientToWorld(event.clientX, event.clientY);
+      if (activeTool === "ruler" && isRulerDragging && rulerMeasure) {
+        rulerMeasure.x1 = worldPoint.x;
+        rulerMeasure.y1 = worldPoint.y;
+        drawBackground();
+        return;
+      }
       if (interactionState.mode === "hero-drag") {
         const hero = heroes.find((entry) => entry.id === interactionState.heroId);
         if (!hero) return;
@@ -1849,6 +2036,10 @@
     });
 
     window.addEventListener("mouseup", () => {
+      if (isRulerDragging) {
+        isRulerDragging = false;
+        drawBackground();
+      }
       interactionState.mode = null;
       interactionState.heroId = null;
       interactionState.monsterId = null;
@@ -1857,6 +2048,10 @@
     });
 
     canvas.addEventListener("mouseleave", () => {
+      if (isRulerDragging) {
+        isRulerDragging = false;
+        drawBackground();
+      }
       interactionState.mode = null;
       interactionState.heroId = null;
       interactionState.monsterId = null;
