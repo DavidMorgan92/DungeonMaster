@@ -431,40 +431,49 @@
       }
     }
 
+    function getTokenHitRadius(token) {
+      if (token.iconImage) {
+        const w = token.iconImage.naturalWidth || DEFAULT_HERO_ICON_SIZE;
+        const h = token.iconImage.naturalHeight || DEFAULT_HERO_ICON_SIZE;
+        return Math.max(w, h) / 2;
+      }
+      return 16;
+    }
+
+    function heroSightRangePixels(hero) {
+      return hero.sightRangeFeet * pixelsPerFoot;
+    }
+
+    function shadowProjectDistance(rangePixels) {
+      return Math.max(rangePixels * 2, 1);
+    }
+
+    function drawMapToken(x, y, iconImage, fillFallback) {
+      if (iconImage) {
+        const w = iconImage.naturalWidth || DEFAULT_HERO_ICON_SIZE;
+        const h = iconImage.naturalHeight || DEFAULT_HERO_ICON_SIZE;
+        ctx.drawImage(iconImage, x - w / 2, y - h / 2);
+        return;
+      }
+      ctx.beginPath();
+      ctx.arc(x, y, 14, 0, Math.PI * 2);
+      ctx.fillStyle = fillFallback;
+      ctx.fill();
+      ctx.strokeStyle = "#2e1f00";
+      ctx.lineWidth = 2 / zoom;
+      ctx.stroke();
+    }
+
     function drawHeroes() {
       for (const hero of heroes) {
-        if (hero.iconImage) {
-          const w = hero.iconImage.naturalWidth || DEFAULT_HERO_ICON_SIZE;
-          const h = hero.iconImage.naturalHeight || DEFAULT_HERO_ICON_SIZE;
-          ctx.drawImage(hero.iconImage, hero.x - w / 2, hero.y - h / 2);
-        } else {
-          ctx.beginPath();
-          ctx.arc(hero.x, hero.y, 14, 0, Math.PI * 2);
-          ctx.fillStyle = "#ffd166";
-          ctx.fill();
-          ctx.strokeStyle = "#2e1f00";
-          ctx.lineWidth = 2 / zoom;
-          ctx.stroke();
-        }
+        drawMapToken(hero.x, hero.y, hero.iconImage, "#ffd166");
       }
     }
 
     function drawMonsters() {
       for (const monster of monsters) {
         if (!isWorldPointVisibleToAnyHero(monster.x, monster.y)) continue;
-        if (monster.iconImage) {
-          const w = monster.iconImage.naturalWidth || DEFAULT_HERO_ICON_SIZE;
-          const h = monster.iconImage.naturalHeight || DEFAULT_HERO_ICON_SIZE;
-          ctx.drawImage(monster.iconImage, monster.x - w / 2, monster.y - h / 2);
-        } else {
-          ctx.beginPath();
-          ctx.arc(monster.x, monster.y, 14, 0, Math.PI * 2);
-          ctx.fillStyle = "#c77dff";
-          ctx.fill();
-          ctx.strokeStyle = "#2e1f00";
-          ctx.lineWidth = 2 / zoom;
-          ctx.stroke();
-        }
+        drawMapToken(monster.x, monster.y, monster.iconImage, "#c77dff");
       }
     }
 
@@ -475,26 +484,13 @@
       };
     }
 
-    function getHeroHitRadius(hero) {
-      if (hero.iconImage) {
-        const w = hero.iconImage.naturalWidth || DEFAULT_HERO_ICON_SIZE;
-        const h = hero.iconImage.naturalHeight || DEFAULT_HERO_ICON_SIZE;
-        return Math.max(w, h) / 2;
-      }
-      return 16;
-    }
-
-    function getMonsterHitRadius(monster) {
-      return getHeroHitRadius(monster);
-    }
-
     function hitTestHero(worldX, worldY) {
       for (let index = heroes.length - 1; index >= 0; index -= 1) {
         const hero = heroes[index];
         const dx = worldX - hero.x;
         const dy = worldY - hero.y;
         const distanceSquared = dx * dx + dy * dy;
-        const radius = getHeroHitRadius(hero);
+        const radius = getTokenHitRadius(hero);
         if (distanceSquared <= radius * radius) {
           return hero;
         }
@@ -510,7 +506,7 @@
         const dx = worldX - monster.x;
         const dy = worldY - monster.y;
         const distanceSquared = dx * dx + dy * dy;
-        const radius = getMonsterHitRadius(monster);
+        const radius = getTokenHitRadius(monster);
         if (distanceSquared <= radius * radius) {
           return monster;
         }
@@ -524,6 +520,10 @@
 
     function getSelectedBlocker() {
       const id = selectedBlockerId();
+      return sightBlockers.find((blocker) => blocker.id === id) || null;
+    }
+
+    function getSightBlockerById(id) {
       return sightBlockers.find((blocker) => blocker.id === id) || null;
     }
 
@@ -549,6 +549,11 @@
 
     function blockerIsCircle(blocker) {
       return blocker.kind === "circle";
+    }
+
+    function pointInRectBlocker(blocker, worldX, worldY) {
+      const local = worldToBlockerLocal(blocker, worldX, worldY);
+      return Math.abs(local.x) <= blocker.width / 2 && Math.abs(local.y) <= blocker.height / 2;
     }
 
     function drawSightBlockers() {
@@ -693,8 +698,8 @@
     }
 
     function isPointInShadowForHero(hero, px, py) {
-      const rangePixels = hero.sightRangeFeet * pixelsPerFoot;
-      const projectDistance = Math.max(rangePixels * 2, 1);
+      const rangePixels = heroSightRangePixels(hero);
+      const projectDistance = shadowProjectDistance(rangePixels);
       for (const blocker of sightBlockers) {
         if (blockerIsCircle(blocker)) {
           const dx = px - blocker.cx;
@@ -707,8 +712,7 @@
             return true;
           }
         } else {
-          const local = worldToBlockerLocal(blocker, px, py);
-          if (Math.abs(local.x) <= blocker.width / 2 && Math.abs(local.y) <= blocker.height / 2) {
+          if (pointInRectBlocker(blocker, px, py)) {
             return true;
           }
           const corners = getBlockerCorners(blocker);
@@ -727,7 +731,7 @@
     }
 
     function isWorldPointVisibleToHero(hero, px, py) {
-      const rangePixels = hero.sightRangeFeet * pixelsPerFoot;
+      const rangePixels = heroSightRangePixels(hero);
       if (rangePixels <= 0) return false;
       const dx = px - hero.x;
       const dy = py - hero.y;
@@ -744,7 +748,7 @@
     }
 
     function renderHeroBlockerShadows(targetCtx, hero, rangePixels) {
-      const projectDistance = Math.max(rangePixels * 2, 1);
+      const projectDistance = shadowProjectDistance(rangePixels);
       for (const blocker of sightBlockers) {
         if (blockerIsCircle(blocker)) {
           const quad = getCircleShadowQuadWorld(hero, blocker, projectDistance);
@@ -814,7 +818,7 @@
 
       let anyHeroVision = false;
       for (const hero of heroes) {
-        const rangePixels = hero.sightRangeFeet * pixelsPerFoot;
+        const rangePixels = heroSightRangePixels(hero);
         if (rangePixels <= 0) continue;
         anyHeroVision = true;
         const heroScreen = worldToScreen(hero.x, hero.y);
@@ -899,11 +903,8 @@
           if (dx * dx + dy * dy <= blocker.radius * blocker.radius) {
             return blocker;
           }
-        } else {
-          const local = worldToBlockerLocal(blocker, worldX, worldY);
-          if (Math.abs(local.x) <= blocker.width / 2 && Math.abs(local.y) <= blocker.height / 2) {
-            return blocker;
-          }
+        } else if (pointInRectBlocker(blocker, worldX, worldY)) {
+          return blocker;
         }
       }
       return null;
@@ -1292,6 +1293,70 @@
       return typeof dataUrl === "string" ? dataUrl : null;
     }
 
+    function serializeSightBlocker(blocker) {
+      if (blockerIsCircle(blocker)) {
+        return {
+          id: blocker.id,
+          name: blocker.name,
+          kind: "circle",
+          cx: blocker.cx,
+          cy: blocker.cy,
+          radius: blocker.radius
+        };
+      }
+      return {
+        id: blocker.id,
+        name: blocker.name,
+        kind: "rect",
+        cx: blocker.cx,
+        cy: blocker.cy,
+        width: blocker.width,
+        height: blocker.height,
+        rotation: blocker.rotation
+      };
+    }
+
+    function sightBlockerFromSavedRecord(blocker, index) {
+      const id = typeof blocker.id === "string" ? blocker.id : createBlockerId();
+      const name = typeof blocker.name === "string" ? blocker.name : `Blocker ${index + 1}`;
+      const cx = Number(blocker.cx) || 0;
+      const cy = Number(blocker.cy) || 0;
+      const legacyCircle = blocker.kind === "circle" || (blocker.radius != null && blocker.width == null && blocker.height == null);
+      if (legacyCircle) {
+        return {
+          kind: "circle",
+          id,
+          name,
+          cx,
+          cy,
+          radius: Math.max(5, Number(blocker.radius) || 40)
+        };
+      }
+      return {
+        kind: "rect",
+        id,
+        name,
+        cx,
+        cy,
+        width: Math.max(5, Number(blocker.width) || 120),
+        height: Math.max(5, Number(blocker.height) || 80),
+        rotation: Number(blocker.rotation) || 0
+      };
+    }
+
+    async function applyIconFileToListSelection(file, list, selectEl, setPendingDataUrl) {
+      if (!file) return;
+      const iconDataUrl = await readImageFileAsDataUrl(file);
+      const selected = list.find((entry) => entry.id === selectEl.value);
+      if (selected) {
+        selected.iconDataUrl = iconDataUrl;
+        selected.iconImage = await imageFromDataUrl(iconDataUrl);
+        drawBackground();
+      } else {
+        setPendingDataUrl(iconDataUrl);
+      }
+    }
+
     function saveRoomToDisk() {
       const roomPayload = {
         version: ROOM_FILE_VERSION,
@@ -1310,28 +1375,7 @@
           sightRangeFeet: hero.sightRangeFeet,
           iconDataUrl: hero.iconDataUrl
         })),
-        sightBlockers: sightBlockers.map((blocker) => {
-          if (blockerIsCircle(blocker)) {
-            return {
-              id: blocker.id,
-              name: blocker.name,
-              kind: "circle",
-              cx: blocker.cx,
-              cy: blocker.cy,
-              radius: blocker.radius
-            };
-          }
-          return {
-            id: blocker.id,
-            name: blocker.name,
-            kind: "rect",
-            cx: blocker.cx,
-            cy: blocker.cy,
-            width: blocker.width,
-            height: blocker.height,
-            rotation: blocker.rotation
-          };
-        }),
+        sightBlockers: sightBlockers.map(serializeSightBlocker),
         monsters: monsters.map((monster) => ({
           id: monster.id,
           name: monster.name,
@@ -1392,33 +1436,7 @@
       }
       heroes = hydratedHeroes;
       refreshHeroSelect();
-      sightBlockers = loadedBlockers.map((blocker, index) => {
-        const id = typeof blocker.id === "string" ? blocker.id : createBlockerId();
-        const name = typeof blocker.name === "string" ? blocker.name : `Blocker ${index + 1}`;
-        const cx = Number(blocker.cx) || 0;
-        const cy = Number(blocker.cy) || 0;
-        const legacyCircle = blocker.kind === "circle" || (blocker.radius != null && blocker.width == null && blocker.height == null);
-        if (legacyCircle) {
-          return {
-            kind: "circle",
-            id,
-            name,
-            cx,
-            cy,
-            radius: Math.max(5, Number(blocker.radius) || 40)
-          };
-        }
-        return {
-          kind: "rect",
-          id,
-          name,
-          cx,
-          cy,
-          width: Math.max(5, Number(blocker.width) || 120),
-          height: Math.max(5, Number(blocker.height) || 80),
-          rotation: Number(blocker.rotation) || 0
-        };
-      });
+      sightBlockers = loadedBlockers.map(sightBlockerFromSavedRecord);
       refreshBlockerSelect();
       const hydratedMonsters = [];
       for (const monster of loadedMonsters) {
@@ -1465,16 +1483,9 @@
     heroIconInput.addEventListener("change", async (event) => {
       try {
         const [file] = event.target.files || [];
-        const iconDataUrl = await readImageFileAsDataUrl(file);
-        const selectedHeroId = heroSelect.value;
-        const selectedHero = heroes.find((hero) => hero.id === selectedHeroId);
-        if (selectedHero) {
-          selectedHero.iconDataUrl = iconDataUrl;
-          selectedHero.iconImage = await imageFromDataUrl(iconDataUrl);
-          drawBackground();
-        } else {
-          pendingHeroIconDataUrl = iconDataUrl;
-        }
+        await applyIconFileToListSelection(file, heroes, heroSelect, (url) => {
+          pendingHeroIconDataUrl = url;
+        });
       } catch (error) {
         pendingHeroIconDataUrl = null;
         alert(error.message || "Unable to load hero icon.");
@@ -1498,16 +1509,9 @@
     monsterIconInput.addEventListener("change", async (event) => {
       try {
         const [file] = event.target.files || [];
-        const iconDataUrl = await readImageFileAsDataUrl(file);
-        const selectedMonsterId = monsterSelect.value;
-        const selectedMonster = monsters.find((monster) => monster.id === selectedMonsterId);
-        if (selectedMonster) {
-          selectedMonster.iconDataUrl = iconDataUrl;
-          selectedMonster.iconImage = await imageFromDataUrl(iconDataUrl);
-          drawBackground();
-        } else {
-          pendingMonsterIconDataUrl = iconDataUrl;
-        }
+        await applyIconFileToListSelection(file, monsters, monsterSelect, (url) => {
+          pendingMonsterIconDataUrl = url;
+        });
       } catch (error) {
         pendingMonsterIconDataUrl = null;
         alert(error.message || "Unable to load monster icon.");
@@ -1691,7 +1695,7 @@
         return;
       }
       if (interactionState.mode === "blocker-circle-resize") {
-        const blocker = sightBlockers.find((entry) => entry.id === interactionState.blockerId);
+        const blocker = getSightBlockerById(interactionState.blockerId);
         if (!blocker || !blockerIsCircle(blocker)) return;
         const dist = Math.hypot(worldPoint.x - blocker.cx, worldPoint.y - blocker.cy);
         blocker.radius = Math.max(5, dist);
@@ -1699,7 +1703,7 @@
         return;
       }
       if (interactionState.mode === "blocker-move") {
-        const blocker = sightBlockers.find((entry) => entry.id === interactionState.blockerId);
+        const blocker = getSightBlockerById(interactionState.blockerId);
         if (!blocker) return;
         blocker.cx = worldPoint.x - interactionState.moveOffsetX;
         blocker.cy = worldPoint.y - interactionState.moveOffsetY;
@@ -1707,7 +1711,7 @@
         return;
       }
       if (interactionState.mode === "blocker-rotate") {
-        const blocker = sightBlockers.find((entry) => entry.id === interactionState.blockerId);
+        const blocker = getSightBlockerById(interactionState.blockerId);
         if (!blocker) return;
         const angle = Math.atan2(worldPoint.y - blocker.cy, worldPoint.x - blocker.cx);
         blocker.rotation = angle - interactionState.rotateStartAngleOffset;
@@ -1715,7 +1719,7 @@
         return;
       }
       if (interactionState.mode === "blocker-corner") {
-        const blocker = sightBlockers.find((entry) => entry.id === interactionState.blockerId);
+        const blocker = getSightBlockerById(interactionState.blockerId);
         if (!blocker) return;
         const newCenterX = (worldPoint.x + interactionState.cornerOppositeWorldX) / 2;
         const newCenterY = (worldPoint.y + interactionState.cornerOppositeWorldY) / 2;
@@ -1724,8 +1728,6 @@
         const draggedLocal = worldToBlockerLocal(blocker, worldPoint.x, worldPoint.y);
         blocker.width = Math.max(5, Math.abs(draggedLocal.x * 2));
         blocker.height = Math.max(5, Math.abs(draggedLocal.y * 2));
-        if (blocker.width < 5) blocker.width = 5;
-        if (blocker.height < 5) blocker.height = 5;
         if (!Number.isFinite(blocker.width) || !Number.isFinite(blocker.height)) {
           return;
         }
