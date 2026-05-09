@@ -832,18 +832,38 @@
       const cx = blocker.cx;
       const cy = blocker.cy;
       const r = blocker.radius;
-      let vx = cx - hero.x;
-      let vy = cy - hero.y;
-      let len = Math.hypot(vx, vy);
-      if (len < 1e-6) {
-        vx = 1;
-        vy = 0;
-        len = 1;
+      const wx = cx - hero.x;
+      const wy = cy - hero.y;
+      const d = Math.hypot(wx, wy);
+
+      let p1;
+      let p2;
+      if (d < 1e-6) {
+        p1 = { x: cx + r, y: cy };
+        p2 = { x: cx - r, y: cy };
+      } else if (d <= r) {
+        let vx = wx;
+        let vy = wy;
+        let len = d;
+        if (len < 1e-6) {
+          vx = 1;
+          vy = 0;
+          len = 1;
+        }
+        const nx = -vy / len;
+        const ny = vx / len;
+        p1 = { x: cx + nx * r, y: cy + ny * r };
+        p2 = { x: cx - nx * r, y: cy - ny * r };
+      } else {
+        const invD2 = 1 / (d * d);
+        const r2OverD2 = (r * r) * invD2;
+        const perpScale = (r * Math.sqrt(d * d - r * r)) * invD2;
+        const baseX = cx - wx * r2OverD2;
+        const baseY = cy - wy * r2OverD2;
+        p1 = { x: baseX + wy * perpScale, y: baseY - wx * perpScale };
+        p2 = { x: baseX - wy * perpScale, y: baseY + wx * perpScale };
       }
-      const nx = -vy / len;
-      const ny = vx / len;
-      const p1 = { x: cx + nx * r, y: cy + ny * r };
-      const p2 = { x: cx - nx * r, y: cy - ny * r };
+
       const p1Proj = projectAwayFromHero(hero, p1, projectDistance);
       const p2Proj = projectAwayFromHero(hero, p2, projectDistance);
       return [p1, p2, p2Proj, p1Proj];
